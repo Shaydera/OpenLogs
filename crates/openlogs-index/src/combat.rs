@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use openlogs_parser::{CombatEvent, CombatKind, DamageVia, Timestamp, Unit};
 
@@ -7,11 +8,20 @@ use crate::model::{
     COMBAT_QUIET_MICROS, CombatPull, DEAD_ENEMY_MEMORY_MICROS, FightSummary, Outcome, RosterEntry,
 };
 
-/// A player's spec and talent set from their latest `COMBATANT_INFO`.
-#[derive(Debug, Clone, Copy, Default)]
+/// A player's spec, talent set and raw line from their latest `COMBATANT_INFO`.
+#[derive(Debug, Clone, Default)]
 pub(crate) struct KnownSpec {
     pub(crate) spec_id: u32,
     pub(crate) talent_set: Option<u32>,
+    pub(crate) line: Option<Arc<str>>,
+}
+
+/// A finished combat pull and the raw `COMBATANT_INFO` lines in force for its players, by GUID;
+/// interned only once the pull is listed.
+#[derive(Clone)]
+pub(crate) struct ClosedCombat {
+    pub(crate) summary: FightSummary,
+    pub(crate) lines: HashMap<String, Arc<str>>,
 }
 
 /// A combat pull still going on.
@@ -158,7 +168,7 @@ impl OpenCombat {
         mut self,
         outcome: Outcome,
         specs: &HashMap<String, KnownSpec>,
-    ) -> FightSummary {
+    ) -> ClosedCombat {
         let summary = &mut self.summary;
         summary.outcome = outcome;
         if outcome == Outcome::Ended {
@@ -183,13 +193,20 @@ impl OpenCombat {
         } else {
             self.players.len()
         } as u32;
+        let mut lines = HashMap::new();
         for entry in &mut summary.roster {
             if let Some(known) = specs.get(&entry.guid) {
                 entry.spec_id = known.spec_id;
                 entry.talent_set = known.talent_set;
+                if let Some(line) = &known.line {
+                    lines.insert(entry.guid.clone(), Arc::clone(line));
+                }
             }
         }
-        self.summary
+        ClosedCombat {
+            summary: self.summary,
+            lines,
+        }
     }
 
     fn add_to_roster(&mut self, player: &Unit<'_>) {
@@ -200,6 +217,7 @@ impl OpenCombat {
                 name: player.name.map(str::to_string),
                 spec_id: 0,
                 talent_set: None,
+                snapshot: None,
                 bear_form: false,
             });
         }

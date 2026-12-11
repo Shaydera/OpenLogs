@@ -68,6 +68,7 @@ fn wipe_with_roster_boss_hp_and_prelude() {
                 name: Some("Faelan-Emberfall-EU".into()),
                 spec_id: 62,
                 talent_set: None,
+                snapshot: None,
                 bear_form: false,
             },
             RosterEntry {
@@ -75,6 +76,7 @@ fn wipe_with_roster_boss_hp_and_prelude() {
                 name: Some("Pyrrin-Emberfall-EU".into()),
                 spec_id: 105,
                 talent_set: None,
+                snapshot: None,
                 bear_form: false,
             },
         ]

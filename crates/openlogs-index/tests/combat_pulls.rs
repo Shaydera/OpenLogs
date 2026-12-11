@@ -523,6 +523,69 @@ fn a_forever_combat_pull_keeps_the_last_logged_talents() {
     );
 }
 
+const FAELAN_INFO: &str = "10/7/2026 19:03:02.0762  COMBATANT_INFO,Player-4101-8E8C0182,1,100,200,300,400,0,0,0,0,10,10,10,0,92,1025,1025,1025,230,807,110,110,110,2726,1488,[(105722,130451,5),(105724,130453,3)],(0,0,0,0),[(249976,330,(),(7364,0),())],[],57,0,0,0";
+
+#[test]
+fn combat_pull_keeps_the_snapshot_logged_before_it() {
+    let index = index_bytes(boss_then_trash(1).as_bytes());
+    let snapshots: Vec<Vec<Option<&str>>> = index
+        .fights
+        .iter()
+        .map(|fight| {
+            fight
+                .roster
+                .iter()
+                .map(|entry| index.snapshot_line_of(entry))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        snapshots,
+        [vec![None], vec![Some(FAELAN_INFO), None]],
+        "the boss pull keeps none; Pyrrin never had one"
+    );
+}
+
+#[test]
+fn trash_pulls_after_one_boss_share_one_snapshot_line() {
+    let second_trash = [
+        hit("10/7/2026 19:07:00.0000", &FAELAN, &KNIGHT, 100),
+        hit("10/7/2026 19:07:01.0000", &KNIGHT, &PYRRIN, 100),
+    ]
+    .concat();
+    let log = format!("{}{second_trash}", boss_then_trash(1));
+    let index = index_bytes(log.as_bytes());
+    assert_eq!(index.snapshot_lines, [FAELAN_INFO]);
+    let pointing: Vec<_> = index
+        .fights
+        .iter()
+        .filter(|fight| fight.combat.is_some())
+        .map(|fight| fight.roster[0].snapshot)
+        .collect();
+    assert_eq!(pointing, [Some(0), Some(0)]);
+}
+
+#[test]
+fn boss_pull_lines_without_a_trash_pull_are_not_kept() {
+    let log = [
+        "10/7/2026 19:03:00.0000  COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,1.60.1,PROJECT_ID,1\n",
+        "10/7/2026 19:03:02.0762  ENCOUNTER_START,3492,\"Ula'tek\",15,23,3004\n",
+        &format!("{FAELAN_INFO}\n"),
+        &hit("10/7/2026 19:03:03.0000", &FAELAN, &KNIGHT, 100),
+        "10/7/2026 19:04:02.0762  ENCOUNTER_END,3492,\"Ula'tek\",15,23,0,60000\n",
+    ]
+    .concat();
+    let index = index_bytes(log.as_bytes());
+    assert_eq!(index.fights.len(), 1);
+    assert!(index.snapshot_lines.is_empty());
+}
+
+#[test]
+fn classic_era_logs_keep_no_snapshot() {
+    let index = index_bytes(boss_then_trash(2).as_bytes());
+    assert!(index.snapshot_lines.is_empty());
+}
+
 #[test]
 fn a_retail_index_keeps_no_talents_or_bear_forms() {
     let log = boss_then_trash_with(1, &dire_bear("10/7/2026 19:02:00.0000", "APPLIED"), "");

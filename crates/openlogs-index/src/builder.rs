@@ -1,11 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use openlogs_parser::{
     AuraAction, ChallengeModeEnd, ChallengeModeStart, CombatEvent, CombatKind, EncounterEnd,
     EncounterStart, Event, LogLine, Timestamp,
 };
 
-use crate::combat::{DeadEnemies, Exchange, KnownSpec, OpenCombat, counted_damage, exchange};
+use crate::combat::{
+    ClosedCombat, DeadEnemies, Exchange, KnownSpec, OpenCombat, counted_damage, exchange,
+};
 use crate::markers::MarkerState;
 use crate::model::{
     BEAR_FORMS, BOSS_TAIL_MICROS, ChallengeMode, DUNGEON_DIFFICULTIES, END_GRACE_LINES,
@@ -55,6 +58,8 @@ pub struct IndexBuilder {
     last_specs: HashMap<String, KnownSpec>,
     /// Position of each talent list in the index's `talent_sets`.
     talent_set_ids: HashMap<Vec<(u32, u32)>, u32>,
+    /// Position of each raw snapshot line in the index's `snapshot_lines`.
+    snapshot_line_ids: HashMap<String, u32>,
     /// Players in one of the [`BEAR_FORMS`] as the log last showed; tracked for Forever only.
     bears: HashSet<String>,
     markers: MarkerState,
@@ -90,6 +95,7 @@ impl IndexBuilder {
             zone_difficulty: 0,
             last_specs: HashMap::new(),
             talent_set_ids: HashMap::new(),
+            snapshot_line_ids: HashMap::new(),
             bears: HashSet::new(),
             markers: MarkerState::default(),
             map_bounds: BTreeMap::new(),
@@ -175,7 +181,7 @@ impl IndexBuilder {
         }
     }
 
-    pub fn push(&mut self, span: LineSpan, line: &LogLine<'_>) {
+    pub fn push(&mut self, span: LineSpan, text: &str, line: &LogLine<'_>) {
         self.index.line_count += 1;
         self.remember(span, line.timestamp);
         self.release_end(Some(line));
@@ -220,6 +226,8 @@ impl IndexBuilder {
                     spec_id: info.spec_id,
                     talent_set: (self.index.flavor == Some(GameFlavor::Forever))
                         .then(|| self.talent_set(info.talents().collect())),
+                    line: GameFlavor::keeps_setup(self.index.flavor)
+                        .then(|| Arc::from(text.trim_end_matches(['\r', '\n']))),
                 };
                 let bear = self.bears.contains(info.guid);
                 if let Some(fight) = &mut self.open {
@@ -370,6 +378,7 @@ impl IndexBuilder {
             fights,
             provisional,
             talent_sets: self.index.talent_sets.clone(),
+            snapshot_lines: self.index.snapshot_lines.clone(),
         }
     }
 
@@ -581,7 +590,7 @@ impl IndexBuilder {
         self.close_open(Outcome::Incomplete);
         let run_index = self.number_run();
         let index = match &lead {
-            Some(lead) => lead.pull.index,
+            Some(lead) => lead.pull.summary.index,
             None => self.next_index(),
         };
         let prelude_offset = self.prelude_offset(span, self.last_fight_end);
@@ -771,7 +780,7 @@ impl IndexBuilder {
         }
         if let Some(visit_index) = visit_index {
             let open = self.open.as_mut().into_iter().flat_map(|fight| {
-                let lead = fight.lead.as_mut().map(|lead| &mut lead.pull);
+                let lead = fight.lead.as_mut().map(|lead| &mut lead.pull.summary);
                 std::iter::once(&mut fight.summary).chain(lead)
             });
             let combat = self.combat.as_mut().map(|combat| &mut combat.summary);
@@ -833,8 +842,8 @@ impl IndexBuilder {
         if let Some(mut fight) = self.open.take() {
             if let Some(lead) = fight.lead.take() {
                 if lead.fought_only(&fight.hostile) {
-                    fight.summary.start = fight.summary.start.min(lead.pull.start);
-                    fight.summary.start_offset = lead.pull.start_offset;
+                    fight.summary.start = fight.summary.start.min(lead.pull.summary.start);
+                    fight.summary.start_offset = lead.pull.summary.start_offset;
                 } else {
                     fight.summary.index = self.next_index();
                     self.list_combat(lead.pull);
@@ -952,8 +961,8 @@ impl IndexBuilder {
 
     fn close_combat(&mut self, outcome: Outcome) {
         if let Some(combat) = self.combat.take() {
-            let summary = combat.finish(outcome, &self.last_specs);
-            self.list_combat(summary);
+            let closed = combat.finish(outcome, &self.last_specs);
+            self.list_combat(closed);
         }
     }
 
@@ -967,7 +976,23 @@ impl IndexBuilder {
         set
     }
 
-    fn list_combat(&mut self, summary: FightSummary) {
+    fn snapshot_line(&mut self, text: &str) -> u32 {
+        if let Some(&line) = self.snapshot_line_ids.get(text) {
+            return line;
+        }
+        let line = self.index.snapshot_lines.len() as u32;
+        self.index.snapshot_lines.push(text.to_string());
+        self.snapshot_line_ids.insert(text.to_string(), line);
+        line
+    }
+
+    fn list_combat(&mut self, closed: ClosedCombat) {
+        let ClosedCombat { mut summary, lines } = closed;
+        for entry in &mut summary.roster {
+            if let Some(line) = lines.get(&entry.guid) {
+                entry.snapshot = Some(self.snapshot_line(line));
+            }
+        }
         self.last_combat_end = summary.end_offset;
         self.index.fights.push(summary);
     }
@@ -1001,6 +1026,7 @@ fn add_combatant(roster: &mut Vec<RosterEntry>, guid: &str, known: &KnownSpec, b
             name: None,
             spec_id: known.spec_id,
             talent_set: known.talent_set,
+            snapshot: None,
             bear_form: bear,
         });
     }
@@ -1029,7 +1055,7 @@ struct OpenFight {
 /// A combat pull as listed when `ENCOUNTER_START` ended it, and the enemies it engaged.
 #[derive(Clone)]
 struct Lead {
-    pull: FightSummary,
+    pull: ClosedCombat,
     enemies: Vec<String>,
 }
 
