@@ -10,6 +10,14 @@ pub enum Role {
     Damage,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrimaryStat {
+    Strength,
+    Agility,
+    Intellect,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ClassInfo {
     pub id: u32,
@@ -33,6 +41,7 @@ pub struct SpecInfo {
     pub role: Role,
     /// zamimg icon name.
     pub icon: String,
+    pub primary_stat: PrimaryStat,
 }
 
 #[derive(Deserialize)]
