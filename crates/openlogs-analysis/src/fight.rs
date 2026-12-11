@@ -4,6 +4,7 @@ use openlogs_index::{GameFlavor, MapBounds, Outcome};
 pub use openlogs_parser::{AuraAction, AuraType, DamageVia};
 
 use crate::actors::{ActorId, ActorKind, Actors, NOBODY};
+use crate::setup::Setup;
 
 pub type SpellId = u32;
 /// Spell of melee swings, environmental damage and deaths.
@@ -58,6 +59,9 @@ pub struct Fight {
     pub roster: BTreeSet<ActorId>,
     /// `(node, rank)` of each player's talents, from `COMBATANT_INFO` in the pull or the index.
     pub talents: HashMap<ActorId, Vec<(u32, u32)>>,
+    /// Each player's first `COMBATANT_INFO` of the pull, or for a combat pull the one in force
+    /// before it.
+    pub setups: HashMap<ActorId, Setup>,
     /// Players the index saw in a bear form when the pull began.
     pub in_bear_form_at_start: BTreeSet<ActorId>,
     /// The log's game, which decides how player names are shown; `None` until the caller
