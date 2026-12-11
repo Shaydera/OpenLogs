@@ -5,7 +5,7 @@ import { formatEventTime, formatInteger } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { useApp } from '../../store';
 import { GameIcon, MonogramTile } from '../GameIcon';
-import { rowValue, valueLabel } from '../filters/labels';
+import { kickUnitLabel, rowValue, valueLabel } from '../filters/labels';
 import { NoMatch } from '../filters/NoMatch';
 import { ReportHead } from '../filters/ReportHead';
 import { classColor } from '../overview/players';
@@ -74,7 +74,7 @@ export function InterruptsTab({ report }: { report: InterruptsReport | SetInterr
     }
     return (
       <span role="cell" className="kick-cell">
-        <span className="kick-text kick-text-muted">{unit.unit.kind === 'environment' ? t('kicks.unknownUnit') : valueLabel(unit.unit, unit.name, unit.number)}</span>
+        <span className="kick-text kick-text-muted">{kickUnitLabel(unit)}</span>
       </span>
     );
   };

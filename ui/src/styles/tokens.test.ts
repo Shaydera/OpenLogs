@@ -44,6 +44,7 @@ const FIXED_PAIRS: [foreground: string, background: string, minimum: number][] =
   ...['square', 'triangle', 'diamond', 'cross', 'star', 'circle', 'moon', 'skull'].map((symbol): [string, string, number] => [`marker-${symbol}`, 'plot', NON_TEXT]),
   ...['heal', 'raid-cd', 'boss', 'missing'].map((category): [string, string, number] => [`effect-${category}`, 'plot', TEXT]),
   ['effect-missing', 'panel-raised', TEXT],
+  ...['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'artifact', 'heirloom'].map((quality): [string, string, number] => [`quality-${quality}`, 'panel', TEXT]),
 ];
 
 const combinations = (['slate', 'bark'] as const).flatMap((theme) => (['dark', 'light'] as const).map((mode) => [theme, mode] as const));

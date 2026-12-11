@@ -126,7 +126,7 @@ type SetupTable = 'items' | 'enchants' | 'talentLayouts';
 
 const setupTables = new Map<string, Promise<unknown>>();
 
-/** Loaded on first use and kept; `null` when the export lacks the table, a failed fetch rejects and is asked for again. */
+/** Loaded on first use and kept. `null` when the export lacks the table; a failed fetch rejects and is tried again on the next call. */
 function setupTable<Raw, T>(table: SetupTable, file: string, game: DataGame, parse: (raw: Raw) => T): Promise<T | null> {
   const key = `${table}:${game}`;
   const cached = setupTables.get(key);

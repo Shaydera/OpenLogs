@@ -1447,6 +1447,11 @@ export interface MapArtTable {
   pins: Record<string, BossPin>;
 }
 
+export interface OverviewAbility extends AbilityRow {
+  /** Pet names merged into the pet row; 0 for other rows. */
+  pets: number;
+}
+
 /** Every row, largest first, summing to `total`. */
 export interface SpellBreakdown<Row> {
   total: number;
@@ -1476,8 +1481,8 @@ export type GearSlot =
   | 'ranged'
   | 'tabard';
 
-/** `before`: logged ahead of the pull, at `time` ("19:39") of the log's clock. */
-export type SetupSnapshot = { kind: 'pullStart' } | { kind: 'keyStart' } | { kind: 'before'; time: string };
+/** `before`: logged ahead of the pull, at the log time `unixMs`. */
+export type SetupSnapshot = { kind: 'pullStart' } | { kind: 'keyStart' } | { kind: 'before'; unixMs: number };
 
 export interface SetupStat {
   key: StatKey;
@@ -1525,8 +1530,8 @@ export interface PlayerOverview {
   itemLevel: number | null;
   maxHp: number | null;
   setup: SetupState;
-  damage: SpellBreakdown<AbilityRow>;
-  healing: SpellBreakdown<AbilityRow>;
+  damage: SpellBreakdown<OverviewAbility>;
+  healing: SpellBreakdown<OverviewAbility>;
   taken: SpellBreakdown<TakenSpell>;
   deaths: PlayerDeath[];
   interrupts: Interrupt[];

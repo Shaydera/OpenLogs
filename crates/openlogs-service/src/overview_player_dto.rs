@@ -9,6 +9,7 @@ use openlogs_parser::CombatantStats;
 use serde::Serialize;
 
 use crate::interrupts_dto::{DispelDto, InterruptDto, interrupts_report_dto};
+use crate::log_dto::unix_ms;
 use crate::overview_dto::{PlayerRef, SpellRef, player_ref};
 use crate::player_dto::{
     PlayerDeathDto, add_spells, death_dtos, page_roster, spec_name, taken_rows,
@@ -23,14 +24,23 @@ pub struct PlayerOverviewDto {
     pub item_level: Option<u32>,
     pub max_hp: Option<u64>,
     pub setup: SetupStateDto,
-    pub damage: SpellBreakdownDto<AbilityRowDto>,
-    pub healing: SpellBreakdownDto<AbilityRowDto>,
+    pub damage: SpellBreakdownDto<OverviewAbilityDto>,
+    pub healing: SpellBreakdownDto<OverviewAbilityDto>,
     pub taken: SpellBreakdownDto<TakenSpellDto>,
     pub deaths: Vec<PlayerDeathDto>,
     pub interrupts: Vec<InterruptDto>,
     pub dispels: Vec<DispelDto>,
     pub roster: Vec<PlayerRef>,
     pub spells: BTreeMap<SpellId, SpellRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OverviewAbilityDto {
+    #[serde(flatten)]
+    pub row: AbilityRowDto,
+    /// Pet names merged into the pet row; 0 for other rows.
+    pub pets: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -59,9 +69,9 @@ pub struct SetupDto {
 pub enum SnapshotDto {
     PullStart,
     KeyStart,
-    /// Logged before the pull, at `time` ("19:39") of the log's clock.
+    /// Logged before the pull, at the log time `unix_ms` (as `log_dto::unix_ms`).
     Before {
-        time: String,
+        unix_ms: i64,
     },
 }
 
@@ -265,12 +275,9 @@ fn stat_dtos(stats: &CombatantStats, game: DataGame, spec_id: Option<u32>) -> Ve
 fn snapshot(kind: FightKind, setup: &Setup) -> SnapshotDto {
     match kind {
         FightKind::Run => SnapshotDto::KeyStart,
-        _ if setup.logged_ms < 0 => {
-            let (hours, minutes, _) = setup.logged_at.time_of_day();
-            SnapshotDto::Before {
-                time: format!("{hours:02}:{minutes:02}"),
-            }
-        }
+        _ if setup.logged_ms < 0 => SnapshotDto::Before {
+            unix_ms: unix_ms(setup.logged_at),
+        },
         _ => SnapshotDto::PullStart,
     }
 }
@@ -336,13 +343,19 @@ fn setup_state(
     }
 }
 
-fn ability_breakdown(names: &mut Names, detail: &PlayerDetail) -> SpellBreakdownDto<AbilityRowDto> {
+fn ability_breakdown(
+    names: &mut Names,
+    detail: &PlayerDetail,
+) -> SpellBreakdownDto<OverviewAbilityDto> {
     SpellBreakdownDto {
         total: detail.total,
         rows: detail
             .abilities
             .iter()
-            .map(|ability| names.row(&ability.row))
+            .map(|ability| OverviewAbilityDto {
+                row: names.row(&ability.row),
+                pets: ability.pets,
+            })
             .collect(),
     }
 }
@@ -621,7 +634,7 @@ mod tests {
         assert_eq!(
             logged(&dto).snapshot,
             SnapshotDto::Before {
-                time: "19:39".into()
+                unix_ms: 1_797_017_952_000
             }
         );
     }
@@ -757,12 +770,16 @@ mod tests {
         let raid = raid(FightKind::Pull, Some(HAVOC), None);
         let dto = overview(&raid, whole(), DataGame::Retail, true);
         assert_eq!(dto.setup, SetupStateDto::Missing);
-        let ability_amounts = |b: &SpellBreakdownDto<AbilityRowDto>| -> (u64, Vec<(SpellId, i64)>) {
-            (
-                b.total,
-                b.rows.iter().map(|r| (r.spell_id, r.amount)).collect(),
-            )
-        };
+        let ability_amounts =
+            |b: &SpellBreakdownDto<OverviewAbilityDto>| -> (u64, Vec<(SpellId, i64)>) {
+                (
+                    b.total,
+                    b.rows
+                        .iter()
+                        .map(|r| (r.row.spell_id, r.row.amount))
+                        .collect(),
+                )
+            };
         let taken_amounts = |b: &SpellBreakdownDto<TakenSpellDto>| -> (u64, Vec<(SpellId, u64)>) {
             (
                 b.total,
@@ -810,8 +827,8 @@ mod tests {
             ..whole()
         };
         let dto = overview(&(fight, hunter), reattributed, DataGame::Retail, true);
-        assert!(dto.damage.rows.iter().any(|r| r.spell_id == NO_SPELL));
-        let rows: i64 = dto.damage.rows.iter().map(|r| r.amount).sum();
+        assert!(dto.damage.rows.iter().any(|r| r.row.spell_id == NO_SPELL));
+        let rows: i64 = dto.damage.rows.iter().map(|r| r.row.amount).sum();
         assert_eq!(rows, dto.damage.total as i64);
     }
 

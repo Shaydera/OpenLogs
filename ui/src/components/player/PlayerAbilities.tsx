@@ -4,11 +4,11 @@ import { spellIcon } from '../../icons';
 import { formatAmountTenths, formatCount, formatShare } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { useApp } from '../../store';
-import { GameIcon } from '../GameIcon';
+import { DotsTile, GameIcon } from '../GameIcon';
 import { classColor } from '../overview/players';
 import { toneClass } from '../reports/augSplit';
 import { PlayerIcon } from '../reports/PlayerName';
-import { barWidth, reportSpellName, rosterIndex } from '../reports/reportData';
+import { abilityRowLabel, barWidth, reportSpellName, rosterIndex } from '../reports/reportData';
 import { type PopupAnchor, SegmentPopup, StackedFill, targetRows, usePanelPopup } from '../reports/TargetParts';
 import { type GroupPart, type TargetGroup, splitByGroup, targetColors } from '../reports/targetGroups';
 
@@ -185,11 +185,7 @@ function partsLabel(row: PlayerAbility, name: string, hasPets: boolean, healing:
 
 const targetsOf = (name: string, healing: boolean) => t(healing ? 'targets.healedOf' : 'targets.of', { name });
 
-function rowLabel(row: PlayerAbility, detail: PlayerDetail): string {
-  if (row.kind === 'pet') return t('player.petGroup', { name: row.actorName, count: row.pets });
-  if (row.kind === 'unmatched') return t('report.unmatchedHits');
-  return reportSpellName(detail.spells, row.spellId);
-}
+const rowLabel = (row: PlayerAbility, detail: PlayerDetail): string => abilityRowLabel(row, detail.spells, row.pets);
 
 function Chevron({ open }: { open: boolean }) {
   return (
@@ -212,14 +208,6 @@ function Disclosure({ toggle, children }: { toggle: Toggle; children: ReactNode 
       {children}
       <Chevron open={toggle.open} />
     </button>
-  );
-}
-
-function DotsIcon() {
-  return (
-    <span className="ph-ico" aria-hidden="true">
-      …
-    </span>
   );
 }
 
@@ -271,7 +259,7 @@ function AbilityLine({ row, table, onOpen, toggle, part = false }: LineProps) {
   const stats = own && row.hits > 0;
   return (
     <div className={classes(grid, part && 'ab-row-sub', unmatched && 'ab-row-negative')} role="row">
-      <span role="cell">{unmatched ? <DotsIcon /> : <GameIcon name={label} icon={spellIcon(row.spellId)} />}</span>
+      <span role="cell">{unmatched ? <DotsTile /> : <GameIcon name={label} icon={spellIcon(row.spellId)} />}</span>
       <span role="cell" className="ab-name-cell">
         {own ? (
           <>
@@ -440,7 +428,7 @@ function AugPopup({ at, popup, table }: { at: PopupAnchor; popup: AbilityPopup; 
   return (
     <div role="tooltip" id={table.popupId} className="aug-tip" style={{ top: at.top, left: at.left }}>
       <div className="aug-tip-head">
-        {row.kind === 'unmatched' ? <DotsIcon /> : <GameIcon name={label} icon={spellIcon(row.spellId)} size={18} />}
+        {row.kind === 'unmatched' ? <DotsTile /> : <GameIcon name={label} icon={spellIcon(row.spellId)} size={18} />}
         <span className="rpop-title">{label}</span>
         <span className="cap rrow-cap aug-tip-cap">{t('aug.popupTitle')}</span>
       </div>
@@ -531,7 +519,7 @@ function RecipientLines({ recipient, table, idPrefix, open, onToggle }: { recipi
               id={rowId(i)}
               table={table}
               depth={2}
-              icon={ability.spellId === null ? <DotsIcon /> : <GameIcon name={spell} icon={spellIcon(ability.spellId)} />}
+              icon={ability.spellId === null ? <DotsTile /> : <GameIcon name={spell} icon={spellIcon(ability.spellId)} />}
               name={
                 <>
                   <span className="ab-name">{spell}</span>

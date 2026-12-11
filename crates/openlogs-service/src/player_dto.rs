@@ -255,7 +255,6 @@ pub(crate) fn spec_name(fight: &Fight, player: ActorId) -> Option<String> {
     Some(format!("{} {}", spec.name, class.name))
 }
 
-/// Damage taken rows on the player page.
 const TAKEN_ROWS: usize = 6;
 
 pub(crate) fn taken_rows(names: &mut Names, taken: &[(SpellId, bool, u64)]) -> Vec<TakenSpellDto> {

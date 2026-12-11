@@ -1,4 +1,4 @@
-import type { AbilityRef, BreakdownRow, BreakdownRowKind, FilterOption, RowKey, UnitRef } from '../../api/types';
+import type { AbilityRef, BreakdownRow, BreakdownRowKind, FilterOption, ReportUnit, RowKey, UnitRef } from '../../api/types';
 import { t } from '../../i18n/i18n';
 
 export type ScopeValue = UnitRef | AbilityRef;
@@ -27,6 +27,9 @@ export function valueLabel(value: ScopeValue, name: string, number: number | nul
     }
   }
 }
+
+/** A unit of an interrupt or dispel; the log names no unit behind world effects. */
+export const kickUnitLabel = (unit: ReportUnit) => (unit.unit.kind === 'environment' ? t('kicks.unknownUnit') : valueLabel(unit.unit, unit.name, unit.number));
 
 export const rowLabel = (row: BreakdownRow) =>
   valueLabel(rowValue(row.key), row.name, row.number, row.key.kind === 'ability' ? row.key.rowKind : 'own');

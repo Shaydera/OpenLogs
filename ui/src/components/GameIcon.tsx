@@ -6,6 +6,7 @@ const ICON_SIZE = 22;
 const SMALL_ICON_SIZE = 18;
 
 const hasStockSize = (size: number) => size === ICON_SIZE || size === SMALL_ICON_SIZE;
+const tileClass = (size: number) => (size <= SMALL_ICON_SIZE ? 'ph-ico-s' : 'ph-ico');
 
 interface Props {
   icon: IconRef;
@@ -59,13 +60,22 @@ export function MonogramTile({ name, size = ICON_SIZE, label }: { name: string; 
   const style = hasStockSize(size) ? undefined : { width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) };
   return (
     <span
-      className={size <= SMALL_ICON_SIZE ? 'ph-ico-s' : 'ph-ico'}
+      className={tileClass(size)}
       style={style}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
       {initials(name)}
+    </span>
+  );
+}
+
+/** The "…" tile of a row without an icon of its own: unmatched support, the rest of a list. */
+export function DotsTile({ size = ICON_SIZE }: { size?: 22 | 18 }) {
+  return (
+    <span className={tileClass(size)} aria-hidden="true">
+      …
     </span>
   );
 }
