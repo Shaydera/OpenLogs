@@ -58,7 +58,7 @@ pub use specs::{ClassInfo, PrimaryStat, Role, SpecInfo, class, classes, spec, sp
 pub use spell_classes::{SpellClasses, SpellClassesError};
 pub use spell_icons::{SpellIconError, SpellIconTable};
 pub use talent_layouts::{
-    LayoutEntry, LayoutNode, LayoutTree, NodeKind, RetailTraitCsvs, TalentLayout,
+    HeroChoice, LayoutEntry, LayoutNode, LayoutTree, NodeKind, RetailTraitCsvs, TalentLayout,
     TalentLayoutError, TalentLayouts,
 };
 pub use talent_trees::{

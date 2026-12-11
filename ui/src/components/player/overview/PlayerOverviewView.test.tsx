@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OverviewAbility, PlayerOverview, Setup } from '../../../api/types';
-import { enchantTable, itemTable } from '../../../gameData';
+import { enchantTable, itemTable, talentLayouts } from '../../../gameData';
 import { type Filters, initialState, useApp } from '../../../store';
 import { playerDetailFixture } from '../../../test/reportFixtures';
 import { PlayerOverviewView } from './PlayerOverviewView';
@@ -12,6 +12,7 @@ vi.mock('../../../gameData', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../gameData')>()),
   itemTable: vi.fn(),
   enchantTable: vi.fn(),
+  talentLayouts: vi.fn(),
 }));
 
 const ability = (spellId: number, amount: number): OverviewAbility => ({
@@ -63,6 +64,7 @@ beforeEach(() => {
   useApp.setState({ ...initialState(), tab: 'damage', details: [{ kind: 'player', player: 4, view: 'overview' }] });
   vi.mocked(itemTable).mockResolvedValue(null);
   vi.mocked(enchantTable).mockResolvedValue(null);
+  vi.mocked(talentLayouts).mockResolvedValue(null);
 });
 
 describe('PlayerOverviewView', () => {

@@ -57,9 +57,18 @@ export interface LayoutTree {
   edges: [number, number][];
 }
 
+/** The side `entry` of a hero choice node that picks hero tree `tree`. */
+export interface HeroChoice {
+  node: number;
+  entry: number;
+  tree: number;
+}
+
 export interface TalentLayout {
   trees: LayoutTree[];
   hero: LayoutTree[];
+  /** Absent in an export made before the hero choice was exported. */
+  heroChoices?: HeroChoice[];
 }
 
 /** Spell ID → icon name, as sorted parallel arrays. */
@@ -159,7 +168,7 @@ interface RawEnchants {
 type RawTree = Omit<LayoutTree, 'nodes'> & { nodes: (Omit<LayoutNode, 'entries'> & { entries: (Omit<LayoutNode['entries'][number], 'icon'> & { icon: number })[] })[] };
 
 interface RawLayouts {
-  layouts: Record<string, { trees: RawTree[]; hero: RawTree[] }>;
+  layouts: Record<string, { trees: RawTree[]; hero: RawTree[]; heroChoices?: HeroChoice[] }>;
   iconNames: string[];
 }
 
@@ -185,7 +194,7 @@ export const talentLayouts = (game: DataGame): Promise<Record<string, TalentLayo
           entries: node.entries.map((entry) => ({ ...entry, icon: iconAt(raw.iconNames, entry.icon) })),
         })),
       }));
-    return Object.fromEntries(Object.entries(raw.layouts).map(([key, layout]) => [key, { trees: resolve(layout.trees), hero: resolve(layout.hero) }]));
+    return Object.fromEntries(Object.entries(raw.layouts).map(([key, layout]) => [key, { ...layout, trees: resolve(layout.trees), hero: resolve(layout.hero) }]));
   });
 
 /** Decodes the export's spell IDs, stored as differences to the previous ID. */

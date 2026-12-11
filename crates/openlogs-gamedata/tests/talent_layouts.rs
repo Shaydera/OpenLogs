@@ -153,6 +153,29 @@ fn hero_trees_are_named_and_kept_apart() {
 }
 
 #[test]
+fn a_spec_layout_carries_its_choice_node_with_one_entry_per_offered_hero_tree() {
+    let layouts = TalentLayouts::retail_from_csv(&retail_csvs()).unwrap();
+
+    let json: serde_json::Value = serde_json::from_str(&layouts.to_json()).unwrap();
+
+    assert_eq!(
+        json["layouts"]["902"]["heroChoices"],
+        serde_json::json!([
+            { "node": 16, "entry": 153, "tree": 33 },
+            { "node": 16, "entry": 154, "tree": 31 },
+        ])
+    );
+    let gearwright: Vec<_> = layouts
+        .get(GEARWRIGHT)
+        .unwrap()
+        .hero_choices
+        .iter()
+        .map(|choice| (choice.node, choice.entry, choice.tree))
+        .collect();
+    assert_eq!(gearwright, vec![(15, 151, 31), (15, 152, 32)]);
+}
+
+#[test]
 fn entries_keep_their_order_and_prefer_the_definition_name_and_icon() {
     let layout = retail(SPARKFIST);
     let class = &layout.trees[0];
