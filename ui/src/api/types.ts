@@ -699,7 +699,7 @@ export interface PlayerDetail {
 }
 
 export type Detail =
-  | { kind: 'player'; player: number }
+  | { kind: 'player'; player: number; view?: 'overview' }
   /** `spellName`: pinned once the page loaded, so the breadcrumb keeps it while other pages sit above. */
   | { kind: 'ability'; player: number; spellId: number; pet: string | null; spellName?: string }
   | { kind: 'target'; name: string };

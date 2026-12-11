@@ -19,6 +19,13 @@ describe('tab bar', () => {
     expect(replay?.querySelector('svg')).not.toBeNull();
   });
 
+  it('selects no tab while a player overview is shown and keeps the current one reachable', () => {
+    useApp.setState({ tab: 'damage', details: [{ kind: 'player', player: 4, view: 'overview' }] });
+    render(<TabBar />);
+    expect(screen.queryByRole('tab', { selected: true })).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Damage Done' })).toHaveAttribute('tabindex', '0');
+  });
+
   it('keeps the tabs a set has not focusable but inert, with the reason', async () => {
     const setTab = vi.fn(async () => {});
     useApp.setState({ view: { kind: 'set', set: { kind: 'all', encounterId: 3492, difficulty: 15, fights: [1, 3] } }, tab: 'interrupts', setTab });

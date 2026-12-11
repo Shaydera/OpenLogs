@@ -23,6 +23,7 @@ import { DeathsPanel } from './overview/DeathsPanel';
 import { SetOverview } from './overview/SetOverview';
 import { setRows } from './overview/setOverviewModel';
 import { Timeline } from './overview/Timeline';
+import { PlayerOverviewView } from './player/overview/PlayerOverviewView';
 import { PlayerDetailView } from './player/PlayerDetailView';
 import { DamageDoneTab } from './reports/DamageDoneTab';
 import { DamageTakenTab } from './reports/DamageTakenTab';
@@ -237,6 +238,8 @@ function ReportView() {
       return <CastsTab report={report.data} />;
     case 'player':
       return <PlayerDetailView detail={report.data} />;
+    case 'playerOverview':
+      return <PlayerOverviewView overview={report.data} />;
     case 'ability':
       return <AbilityDetailView detail={report.data} />;
     case 'target':

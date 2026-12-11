@@ -973,6 +973,7 @@ export const en = {
   'aug.givenAnEvoker': 'an Evoker',
   'player.back': '← All players',
   'player.switch': 'Player',
+  'player.view': 'Player view',
   'player.kpis': 'Player key figures',
   'player.role.tank': 'Tank',
   'player.role.healer': 'Healer',

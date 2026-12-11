@@ -28,6 +28,7 @@ import type {
   MeterCategory,
   Metric,
   PlayerDetail,
+  PlayerOverview,
   PullComparison,
   PullSet,
   QuickOverview,
@@ -149,6 +150,12 @@ export function tabOffered(s: Pick<State, 'log' | 'view'>, tab: FightTab): boole
   return s.view.kind !== 'set' || SET_TABS.includes(tab);
 }
 
+/** The player page on top of the detail stack when it shows the player's overview, else `null`. */
+export function shownPlayerOverview(details: Detail[]): Extract<Detail, { kind: 'player' }> | null {
+  const top = details[details.length - 1];
+  return top?.kind === 'player' && top.view === 'overview' ? top : null;
+}
+
 /** The replay shows beside the report: the split is on and the shown fight has a replay. */
 export const replaySplitShown = (state: Pick<State, 'log' | 'view' | 'replay'>): boolean => state.replay.split && replayOffered(state);
 
@@ -210,11 +217,14 @@ export interface TimeRange {
   startMs: number;
   endMs: number;
 }
+export type PlayerView = 'overview' | 'damage' | 'healing';
+
 export type ReportData =
   | { tab: 'damage'; data: DamageReport }
   | { tab: 'healing'; data: HealingReport }
   | { tab: 'taken'; data: DamageTakenReport }
   | { tab: 'player'; data: PlayerDetail }
+  | { tab: 'playerOverview'; data: PlayerOverview }
   | { tab: 'ability'; data: AbilityDetail }
   | { tab: 'target'; data: TargetDetail }
   | { tab: 'deaths'; data: DeathsReport | SetDeaths }
@@ -427,7 +437,9 @@ interface Actions {
   showEventsAt(t: number): Promise<void>;
   /** Asks again for the view the last view request asked for. */
   retryView(): Promise<void>;
-  openPlayer(player: number): Promise<void>;
+  /** `view: 'overview'` opens the player's overview instead of the metric page. */
+  openPlayer(player: number, view?: 'overview'): Promise<void>;
+  setPlayerView(view: PlayerView): Promise<void>;
   openAbility(spellId: number, pet: string | null): Promise<void>;
   openTarget(name: string): Promise<void>;
   openDeathRecap(player: number, t: number): Promise<void>;
@@ -774,6 +786,8 @@ async function fetchReport(logId: string, fight: number, input: ReportInput, fil
   const metric: Metric = tab === 'healing' ? 'healing' : 'damage';
   if (tab === 'damage' || tab === 'healing') {
     const page = pageScope(filters, tab);
+    const overview = shownPlayerOverview(details);
+    if (overview) return { tab: 'playerOverview', data: await api.playerOverview(logId, fight, overview.player, filter) };
     if (top?.kind === 'player') return { tab: 'player', data: await api.playerDetail(logId, fight, top.player, metric, filter, page) };
     if (top?.kind === 'ability') return { tab: 'ability', data: await api.abilityDetail(logId, fight, top.player, top.spellId, top.pet, metric, filter, page) };
     if (top?.kind === 'target') return { tab: 'target', data: await api.targetDetail(logId, fight, top.name, filter, page) };
@@ -1447,24 +1461,48 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     const tab = offered ? chosen : 'overview';
     const keep = tab === 'damage' || tab === 'healing';
     const top = details[details.length - 1];
-    // An ability page belongs to one metric; switching the metric shows its player instead.
-    const kept = !keep ? [] : top?.kind === 'ability' && tab !== current ? details.slice(0, -1) : details;
+    const overview = shownPlayerOverview(details);
+    // An ability page belongs to one metric; switching the metric shows its player instead. The overview has no tab of its own:
+    // Damage Done and Healing open the player's page of that metric.
+    const kept = !keep
+      ? []
+      : top?.kind === 'ability' && tab !== current
+        ? details.slice(0, -1)
+        : overview
+          ? [...details.slice(0, -1), { kind: 'player' as const, player: overview.player }]
+          : details;
     set({ tab, report: null, breakdown: null, events: null, timeline: null, reportError: null, details: kept, focusDeath: null, detailOrigin: null, focusRequest: focus });
     await loadReport(get, set);
   },
 
-  async openPlayer(player) {
+  async openPlayer(player, view) {
     const state = get();
     if (state.view.kind === 'set') return;
     // An enemy page stays below the player so Back returns to it; a shown player or ability is replaced.
     const below = state.details.slice(0, state.details.findLastIndex((d) => d.kind === 'target') + 1);
     set({
       tab: reportTab(state.tab),
-      details: [...below, { kind: 'player', player }],
+      details: [...below, view ? { kind: 'player', player, view } : { kind: 'player', player }],
       detailOrigin: originFor(state),
       report: null, breakdown: null,
       reportError: null,
       focusRequest: 'page',
+    });
+    await loadReport(get, set);
+  },
+
+  async setPlayerView(view) {
+    const { details, tab } = get();
+    const top = details[details.length - 1];
+    if (top?.kind !== 'player') return;
+    const shownView = shownPlayerOverview(details) ? 'overview' : tab;
+    if (view === shownView) return;
+    const shown = { kind: 'player' as const, player: top.player, ...(view === 'overview' ? { view } : {}) };
+    set({
+      ...(view === 'overview' ? {} : { tab: view }),
+      details: [...details.slice(0, -1), shown],
+      report: null, breakdown: null,
+      reportError: null,
     });
     await loadReport(get, set);
   },

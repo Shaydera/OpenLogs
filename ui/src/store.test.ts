@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vite
 import { api } from './api/client';
 import { replayClock } from './components/replay/replayClock';
 import type { ChosenLog, LogSource } from './api/logSource';
-import type { BreakdownRow, DamageReport, FightRow, LogView, PullComparison, PullSet, QuickOverview, ReplayData, RecentLog, Scope, SetOverview, Timeline, UnitRef } from './api/types';
+import type { BreakdownRow, DamageReport, PlayerOverview, FightRow, LogView, PullComparison, PullSet, QuickOverview, ReplayData, RecentLog, Scope, SetOverview, Timeline, UnitRef } from './api/types';
 import { comparisonFixture } from './test/compareFixture';
 import { overviewFixture } from './test/overviewFixture';
 import { runLogFixture } from './test/runFixture';
@@ -24,6 +24,8 @@ import { eventsPageFixture, timelineFixture } from './test/viewFixtures';
 import { currentDataGame } from './currentGame';
 import { type FightTab, initialState, useApp } from './store';
 
+const playerOverviewStub = { player: playerDetailFixture.player, roster: playerDetailFixture.roster } as PlayerOverview;
+
 vi.mock('./api/client', () => ({
   api: {
     openLog: vi.fn(),
@@ -35,6 +37,7 @@ vi.mock('./api/client', () => ({
     healingReport: vi.fn(),
     damageTakenReport: vi.fn(),
     playerDetail: vi.fn(),
+    playerOverview: vi.fn(),
     abilityDetail: vi.fn(),
     targetDetail: vi.fn(),
     deathsReport: vi.fn(),
@@ -96,6 +99,7 @@ beforeEach(() => {
   vi.mocked(api.healingReport).mockResolvedValue(healingReportFixture);
   vi.mocked(api.damageTakenReport).mockResolvedValue(takenReportFixture);
   vi.mocked(api.playerDetail).mockResolvedValue(playerDetailFixture);
+  vi.mocked(api.playerOverview).mockResolvedValue(playerOverviewStub);
   vi.mocked(api.abilityDetail).mockResolvedValue(abilityDetailFixture);
   vi.mocked(api.targetDetail).mockResolvedValue(targetDetailFixture);
   vi.mocked(api.deathsReport).mockResolvedValue(deathsReportFixture);
@@ -291,6 +295,58 @@ describe('detail stack', () => {
     await useApp.getState().closeDetail();
     expect(useApp.getState().details).toEqual([]);
     expect(api.healingReport).toHaveBeenLastCalledWith(LOG.id, 1, { startMs: 0, endMs: 60_000, attribution: 'augmented', includeOverkill: false, deathCutoff: null });
+  });
+
+  it('requests the player overview for the open player and reloads it when the inputs change', async () => {
+    await openPull();
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+    await useApp.getState().setPlayerView('overview');
+    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 2, WHOLE_PULL);
+    expect(useApp.getState().report).toEqual({ tab: 'playerOverview', data: playerOverviewStub });
+    expect(useApp.getState().tab).toBe('healing');
+
+    await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
+    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 2, { ...WHOLE_PULL, startMs: 0, endMs: 60_000 });
+  });
+
+  it('keeps the overview when another player is opened from it', async () => {
+    await openPull();
+    await useApp.getState().openPlayer(2);
+    await useApp.getState().setPlayerView('overview');
+    await useApp.getState().openPlayer(3, 'overview');
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 3, view: 'overview' }]);
+    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 3, WHOLE_PULL);
+  });
+
+  it('pressing the shown player view loads nothing again', async () => {
+    await openPull();
+    await useApp.getState().openPlayer(2, 'overview');
+    await useApp.getState().setPlayerView('overview');
+    expect(api.playerOverview).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the player detail again when switching from the overview to a metric', async () => {
+    await openPull();
+    await useApp.getState().openPlayer(2);
+    await useApp.getState().setPlayerView('overview');
+    await useApp.getState().setPlayerView('healing');
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, OPEN);
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
+    expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
+  });
+
+  it('a metric tab opens that metric page of the player whose overview is shown', async () => {
+    await openPull();
+    await useApp.getState().openPlayer(2, 'overview');
+    await useApp.getState().setTab('damage');
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'damage', WHOLE_PULL, OPEN);
+
+    await useApp.getState().setPlayerView('overview');
+    await useApp.getState().setTab('healing');
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, OPEN);
   });
 
   it('opens players from Damage Taken in the damage view and forgets that origin on a tab change', async () => {
