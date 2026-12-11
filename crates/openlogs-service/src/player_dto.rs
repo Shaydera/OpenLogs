@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use openlogs_analysis::{
     AbilityLink, ActorId, ActorKind, BuffKind, CastKind, EBON_MIGHT, Fight, Metric, NOBODY,
-    PlayerDetail, SpellId, listed_player,
+    PlayerDeath, PlayerDetail, SpellId, listed_player,
 };
 use openlogs_gamedata::{ConsumableKind, Curated};
 use serde::{Deserialize, Serialize};
@@ -255,6 +255,92 @@ pub(crate) fn spec_name(fight: &Fight, player: ActorId) -> Option<String> {
     Some(format!("{} {}", spec.name, class.name))
 }
 
+/// Damage taken rows on the player page.
+const TAKEN_ROWS: usize = 6;
+
+pub(crate) fn taken_rows(names: &mut Names, taken: &[(SpellId, bool, u64)]) -> Vec<TakenSpellDto> {
+    taken
+        .iter()
+        .map(|&(spell, environmental, amount)| TakenSpellDto {
+            spell_id: names.spell(spell),
+            amount,
+            environmental,
+        })
+        .collect()
+}
+
+pub(crate) fn death_dtos(
+    fight: &Fight,
+    curated: &Curated,
+    names: &mut Names,
+    deaths: &[PlayerDeath],
+    context_spells: &mut BTreeMap<SpellId, SpellRef>,
+) -> Vec<PlayerDeathDto> {
+    deaths
+        .iter()
+        .map(|entry| {
+            let death = &entry.death;
+            PlayerDeathDto {
+                t: death.t,
+                resurrected_at: death.resurrected_at,
+                killing_blow: death.killing_blow.map(|hit| HitDto {
+                    t: hit.t,
+                    spell_id: names.spell(hit.spell),
+                    source_name: shown_name(fight, hit.source),
+                    amount: hit.amount,
+                    overkill: hit.overkill,
+                    environmental: hit.environmental,
+                    periodic: hit.periodic,
+                }),
+                resurrected_by: death.resurrected_by.map(|rez| ResurrectionDto {
+                    spell_id: names.spell(rez.spell),
+                    source: (rez.source != NOBODY
+                        && fight.actors.get(rez.source).kind == ActorKind::Player)
+                        .then(|| names.player(rez.source)),
+                }),
+                lethal_burst: death.lethal_burst.map(|burst| LethalBurstDto {
+                    spell_id: names.spell(burst.spell),
+                    count: burst.count,
+                    window_ms: burst.window_ms,
+                }),
+                context: context_dtos(
+                    fight,
+                    curated,
+                    &without_shields(curated, &entry.context),
+                    context_spells,
+                ),
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn add_spells(
+    spells: &mut BTreeMap<SpellId, SpellRef>,
+    more: BTreeMap<SpellId, SpellRef>,
+) {
+    for (id, spell) in more {
+        spells.entry(id).or_insert(spell);
+    }
+}
+
+// Listed players for the switcher, plus every player the page names (an Evoker or buff source
+// without COMBATANT_INFO would otherwise show as "?").
+pub(crate) fn page_roster(fight: &Fight, referenced: Vec<PlayerRef>) -> Vec<PlayerRef> {
+    let mut roster: Vec<PlayerRef> = fight
+        .actors
+        .players()
+        .filter(|actor| listed_player(fight, actor.id))
+        .map(|actor| player_ref(fight, actor.id))
+        .collect();
+    for player in referenced {
+        if !roster.iter().any(|p| p.actor_id == player.actor_id) {
+            roster.push(player);
+        }
+    }
+    roster.sort_by(|a, b| a.name.cmp(&b.name));
+    roster
+}
+
 pub fn player_detail_dto(
     fight: &Fight,
     curated: &Curated,
@@ -264,15 +350,10 @@ pub fn player_detail_dto(
 ) -> PlayerDetailDto {
     let mut names = Names::new(fight).with_units(&detail.units);
     let support_received_from = names.amounts(&detail.support_received_from);
-    let taken_by_spell = detail
-        .taken_by_spell
-        .iter()
-        .map(|&(spell, environmental, amount)| TakenSpellDto {
-            spell_id: names.spell(spell),
-            amount,
-            environmental,
-        })
-        .collect();
+    let taken_by_spell = taken_rows(
+        &mut names,
+        &detail.taken_by_spell[..detail.taken_by_spell.len().min(TAKEN_ROWS)],
+    );
     let mut ability_dto = |a: &openlogs_analysis::PlayerAbility| PlayerAbilityDto {
         row: names.row(&a.row),
         casts: a.casts,
@@ -304,43 +385,13 @@ pub fn player_detail_dto(
     let pet_abilities = detail.pet_abilities.iter().map(&mut ability_dto).collect();
     let targets = names.targets(&detail.targets);
     let mut context_spells: BTreeMap<SpellId, SpellRef> = BTreeMap::new();
-    let deaths = detail
-        .deaths
-        .iter()
-        .map(|entry| {
-            let death = &entry.death;
-            PlayerDeathDto {
-                t: death.t,
-                resurrected_at: death.resurrected_at,
-                killing_blow: death.killing_blow.map(|hit| HitDto {
-                    t: hit.t,
-                    spell_id: names.spell(hit.spell),
-                    source_name: shown_name(fight, hit.source),
-                    amount: hit.amount,
-                    overkill: hit.overkill,
-                    environmental: hit.environmental,
-                    periodic: hit.periodic,
-                }),
-                resurrected_by: death.resurrected_by.map(|rez| ResurrectionDto {
-                    spell_id: names.spell(rez.spell),
-                    source: (rez.source != NOBODY
-                        && fight.actors.get(rez.source).kind == ActorKind::Player)
-                        .then(|| names.player(rez.source)),
-                }),
-                lethal_burst: death.lethal_burst.map(|burst| LethalBurstDto {
-                    spell_id: names.spell(burst.spell),
-                    count: burst.count,
-                    window_ms: burst.window_ms,
-                }),
-                context: context_dtos(
-                    fight,
-                    curated,
-                    &without_shields(curated, &entry.context),
-                    &mut context_spells,
-                ),
-            }
-        })
-        .collect();
+    let deaths = death_dtos(
+        fight,
+        curated,
+        &mut names,
+        &detail.deaths,
+        &mut context_spells,
+    );
     let consumables = detail
         .consumables
         .iter()
@@ -402,24 +453,9 @@ pub fn player_detail_dto(
         .collect();
     let (referenced, mut spells) = names.finish();
     // Consumables the context names but the log never cast (the curated representative).
-    for (id, spell) in context_spells {
-        spells.entry(id).or_insert(spell);
-    }
+    add_spells(&mut spells, context_spells);
 
-    // Listed players for the switcher, plus every player the page names (an Evoker or buff
-    // source without COMBATANT_INFO would otherwise show as "?").
-    let mut roster: Vec<PlayerRef> = fight
-        .actors
-        .players()
-        .filter(|actor| listed_player(fight, actor.id))
-        .map(|actor| player_ref(fight, actor.id))
-        .collect();
-    for player in referenced {
-        if !roster.iter().any(|p| p.actor_id == player.actor_id) {
-            roster.push(player);
-        }
-    }
-    roster.sort_by(|a, b| a.name.cmp(&b.name));
+    let roster = page_roster(fight, referenced);
     let actor = fight.actors.get(detail.player);
 
     PlayerDetailDto {

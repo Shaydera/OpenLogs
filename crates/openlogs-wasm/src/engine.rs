@@ -352,6 +352,17 @@ impl Engine {
                     args.scope,
                 )?)
             }
+            "player_overview" => {
+                let args: OverviewPlayerArgs = parse(args_json)?;
+                json(openlogs_service::player_overview(
+                    self.fight(args.fight_index)?,
+                    curated,
+                    args.player,
+                    args.filter,
+                    DataGame::of(self.index.flavor),
+                    GameFlavor::keeps_setup(self.index.flavor),
+                )?)
+            }
             "ability_detail" => {
                 let args: AbilityArgs = parse(args_json)?;
                 json(openlogs_service::ability_detail(
@@ -882,6 +893,14 @@ struct PlayerArgs {
     filter: FilterDto,
     #[serde(default)]
     scope: ScopeDto,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OverviewPlayerArgs {
+    fight_index: u32,
+    player: u32,
+    filter: FilterDto,
 }
 
 #[derive(Deserialize)]

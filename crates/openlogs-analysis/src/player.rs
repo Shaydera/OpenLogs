@@ -81,9 +81,6 @@ pub struct BuffRow {
     pub uptime: f64,
 }
 
-/// Damage taken rows on the player page.
-const TAKEN_ROWS: usize = 6;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Metric {
     Damage,
@@ -995,7 +992,6 @@ pub fn player_detail(
 
     let taken_by_spell: Vec<(SpellId, bool, u64)> = sorted_by_amount(taken)
         .into_iter()
-        .take(TAKEN_ROWS)
         .map(|((spell, environmental), amount)| (spell, environmental, amount))
         .collect();
     let all_deaths: Vec<Death> = deaths(fight)

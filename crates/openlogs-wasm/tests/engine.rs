@@ -296,6 +296,12 @@ fn every_report_reaches_the_ui_with_camel_case_keys() {
         })),
     );
     assert_eq!(timeline["axis"], "source");
+    let player_overview = call(
+        &engine,
+        "player_overview",
+        pull(json!({ "player": faelan })),
+    );
+    assert_eq!(player_overview["setup"]["kind"], "logged");
     let reports = [
         ("breakdown", breakdown),
         ("options", options),
@@ -314,6 +320,7 @@ fn every_report_reaches_the_ui_with_camel_case_keys() {
             call(&engine, "damage_taken_report", pull(json!({}))),
         ),
         ("player", player),
+        ("player overview", player_overview),
         (
             "ability",
             call(

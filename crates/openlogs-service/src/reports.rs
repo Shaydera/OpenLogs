@@ -1,5 +1,8 @@
-use openlogs_analysis::{ActorId, Attribution, Fight, Overkill, ReportFilter};
+use openlogs_analysis::{
+    ActorId, Attribution, Dimension, Fight, Metric, Overkill, ReportFilter, Scope, UnitRef,
+};
 use openlogs_gamedata::{ChannelSpells, Curated, SpellClasses};
+use openlogs_index::DataGame;
 
 use crate::auras_dto::{AuraKindDto, AurasReportDto, auras_report_dto};
 use crate::casts_dto::{CastsReportDto, casts_report_dto};
@@ -8,6 +11,7 @@ use crate::detail_dto::{AbilityDetailDto, TargetDetailDto, ability_detail_dto, t
 use crate::interrupts_dto::{InterruptsReportDto, interrupts_report_dto};
 use crate::meter_dto::{MeterCategoryDto, MeterDto, meter_dto};
 use crate::overview_dto::{QuickOverviewDto, quick_overview_dto};
+use crate::overview_player_dto::{PlayerOverviewDto, player_overview_dto};
 use crate::player_dto::{MetricDto, PlayerDetailDto, player_detail_dto};
 use crate::recap_dto::{DeathsReportDto, deaths_report_dto};
 use crate::replay_dto::{ReplayDto, replay_dto};
@@ -100,6 +104,40 @@ pub fn player_detail(
         &detail,
         metric,
         filter.attribution,
+    ))
+}
+
+/// The player's setup and small breakdowns; the breakdowns follow the filter's time range and
+/// death cutoff, never a target or ability selection.
+pub fn player_overview(
+    fight: &Fight,
+    curated: &Curated,
+    player: u32,
+    filter: FilterDto,
+    game: DataGame,
+    setup_supported: bool,
+) -> Result<PlayerOverviewDto, String> {
+    let filter = filter.to_filter(fight);
+    let whole = Scope::default();
+    let detail = |metric| {
+        openlogs_analysis::player_detail(fight, curated, player, metric, &filter, &whole)
+            .ok_or_else(|| format!("Actor {player} is not a player of this pull"))
+    };
+    let damage = detail(Metric::Damage)?;
+    let healing = detail(Metric::Healing)?;
+    let own = Scope {
+        source: vec![UnitRef::Player(player)],
+        ..Scope::default()
+    };
+    let kicks = openlogs_analysis::interrupts_report(fight, &filter, &own, Dimension::Ability);
+    Ok(player_overview_dto(
+        fight,
+        curated,
+        &damage,
+        &healing,
+        &kicks,
+        game,
+        setup_supported,
     ))
 }
 
