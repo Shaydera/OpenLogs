@@ -1,0 +1,4 @@
+ID,ItemID,ItemAppearanceModifierID,ItemAppearanceID,OrderIndex
+1,1002,1,501,2
+2,1002,0,502,0
+3,1001,0,503,0

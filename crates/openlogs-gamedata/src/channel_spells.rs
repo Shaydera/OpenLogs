@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{MissingColumn, column, field};
 
 /// `SPELL_ATTR1_IS_CHANNELLED` and `SPELL_ATTR1_IS_SELF_CHANNELLED` of `SpellMisc.Attributes_1`.
 const CHANNEL_ATTRIBUTES: u32 = 0x4 | 0x40;
@@ -47,17 +47,14 @@ impl ChannelSpells {
         let mut chosen: HashMap<u32, SpellRow> = HashMap::new();
         for record in reader.records() {
             let record = record?;
-            let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
             // The export writes the 32 attribute bits as a signed number.
-            let attributes = record
-                .get(attributes_col)
-                .and_then(|v| v.parse::<i32>().ok())
-                .map(|bits| bits as u32);
-            let (Some(spell), Some(attributes)) = (parse(spell_col), attributes) else {
+            let attributes = field::<i32>(&record, attributes_col).map(|bits| bits as u32);
+            let (Some(spell), Some(attributes)) = (field::<u32>(&record, spell_col), attributes)
+            else {
                 continue;
             };
             let row = SpellRow {
-                default_difficulty: parse(difficulty_col) == Some(0),
+                default_difficulty: field::<u32>(&record, difficulty_col) == Some(0),
                 channelled: attributes & CHANNEL_ATTRIBUTES != 0,
             };
             if chosen

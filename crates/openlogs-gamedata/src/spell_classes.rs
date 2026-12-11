@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{MissingColumn, column, field};
 
 /// The player class families of `SpellClassOptions.SpellClassSet` with their class IDs: mage 3,
 /// warrior 4, warlock 5, priest 6, druid 7, rogue 8, hunter and its pets 9, paladin 10, shaman 11,
@@ -168,9 +168,10 @@ fn spell_values_where(
     let mut values = BTreeMap::new();
     for record in reader.records() {
         let record = record?;
-        let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        if let (Some(spell), Some(value)) = (parse(spell_col), parse(value_col))
-            && keep(value)
+        if let (Some(spell), Some(value)) = (
+            field::<u32>(&record, spell_col),
+            field::<u32>(&record, value_col),
+        ) && keep(value)
         {
             values.insert(spell, value);
         }

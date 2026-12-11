@@ -1,5 +1,6 @@
 //! Static and downloaded game data: classes and specs, spell icons, channel spells, class and
-//! crowd-control spells, Mythic+ dungeons, boss portraits and the replay's map art index.
+//! crowd-control spells, Mythic+ dungeons, boss portraits, the replay's map art index, and item
+//! and enchant names.
 
 mod boss_portraits;
 mod channel_spells;
@@ -7,10 +8,13 @@ mod csv_columns;
 mod curated;
 mod download;
 mod dungeons;
+mod enchants;
 mod fetch;
+mod hotfixes;
 #[cfg(feature = "http")]
 mod http_fetch;
 mod icon_name;
+mod items;
 mod map_art;
 mod specs;
 mod spell_classes;
@@ -32,19 +36,23 @@ pub use curated::{
     RAID_FRAME_AURAS_FILE, RaidFrameAura, RaidFrameAuras,
 };
 pub use download::{
-    DownloadError, FOREVER_PRODUCT, ForeverTables, SpellTables, WAGO_AREA_TABLE_URL,
-    WAGO_DUNGEON_ENCOUNTER_URL, WAGO_JOURNAL_ENCOUNTER_CREATURE_URL, WAGO_JOURNAL_ENCOUNTER_URL,
-    WAGO_LATEST_BUILDS_URL, WAGO_MANIFEST_URL, WAGO_MAP_CHALLENGE_MODE_URL, WAGO_MAP_URL,
-    WAGO_SPELL_CLASS_OPTIONS_URL, WAGO_SPELL_EFFECT_URL, WAGO_SPELL_MISC_URL,
-    WAGO_UI_MAP_ASSIGNMENT_URL, WAGO_UI_MAP_GROUP_MEMBER_URL, download_boss_portraits,
-    download_dungeons, download_forever_tables, download_map_art, download_spell_classes,
-    download_spell_tables,
+    DownloadError, FOREVER_PRODUCT, ForeverTables, GearTables, HotfixError, SpellTables,
+    WAGO_AREA_TABLE_URL, WAGO_DUNGEON_ENCOUNTER_URL, WAGO_HOTFIXES_URL,
+    WAGO_JOURNAL_ENCOUNTER_CREATURE_URL, WAGO_JOURNAL_ENCOUNTER_URL, WAGO_LATEST_BUILDS_URL,
+    WAGO_MANIFEST_URL, WAGO_MAP_CHALLENGE_MODE_URL, WAGO_MAP_URL, WAGO_SPELL_CLASS_OPTIONS_URL,
+    WAGO_SPELL_EFFECT_URL, WAGO_SPELL_MISC_URL, WAGO_UI_MAP_ASSIGNMENT_URL,
+    WAGO_UI_MAP_GROUP_MEMBER_URL, download_boss_portraits, download_dungeons,
+    download_forever_tables, download_gear_tables, download_map_art, download_spell_classes,
+    download_spell_tables, merge_forever_item_hotfixes,
 };
 pub use dungeons::{Dungeon, DungeonBoss, DungeonTable, DungeonTableError, KeyTimer};
+pub use enchants::{EnchantRow, EnchantTable, EnchantTableError};
 pub use fetch::{Fetch, FetchError};
+pub use hotfixes::{HotfixPage, HotfixPageError, HotfixRow, read_hotfix_page};
 #[cfg(feature = "http")]
 pub use http_fetch::HttpFetch;
 pub use icon_name::is_valid_icon_name;
+pub use items::{ItemCsvs, ItemRow, ItemTable, ItemTableError};
 pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
 pub use specs::{ClassInfo, Role, SpecInfo, class, classes, spec, specs};
 pub use spell_classes::{SpellClasses, SpellClassesError};

@@ -1,7 +1,8 @@
 use std::sync::Mutex;
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, WAGO_LATEST_BUILDS_URL, download_forever_tables,
+    DownloadError, Fetch, FetchError, HotfixError, HotfixPageError, WAGO_HOTFIXES_URL,
+    WAGO_LATEST_BUILDS_URL, download_forever_tables, merge_forever_item_hotfixes,
 };
 
 const SPELL_MISC: &str =
@@ -19,10 +20,18 @@ const TALENT: &str = "TabID,SpellRank_0\n283,16814\n281,16934\n282,17050\n";
 const TALENT_TAB: &str = "ID,Name_lang,ClassMask,SpellIconID\n283,Balance,1024,132276\n281,Feral Combat,1024,132276\n282,Restoration,1024,132276\n";
 const SKILL_LINE_X_TRAIT_TREE: &str = "SkillLineID,TraitTreeID\n574,1089\n";
 const CHR_SPECIALIZATION: &str = "ID,ClassID\n1484,11\n";
+const ITEM: &str = "ID,ClassID,IconFileDataID\n1001,4,132276\n1002,4,132276\n";
+const ITEM_SPARSE: &str = "ID,Display_lang,OverallQualityID\n1001,Bark Helm,2\n";
+const ITEM_MODIFIED_APPEARANCE: &str = "ID,ItemID,ItemAppearanceID,OrderIndex\n";
+const ITEM_APPEARANCE: &str = "ID,DefaultIconFileDataID\n";
+const SPELL_ITEM_ENCHANTMENT: &str = "ID,Name_lang\n1,Bark Polish\n";
+const HOTFIX_SEARCH: &str = "?search=enus%25%2070959%20itemsparse%20%5B&page=";
 
 /// Answers wago.tools requests from fixed tables and records every URL asked for.
 struct FakeWago {
     latest_builds: &'static str,
+    hotfix_pages: Vec<String>,
+    failing_hotfix_requests: Mutex<usize>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -30,14 +39,58 @@ impl FakeWago {
     fn new(latest_builds: &'static str) -> Self {
         Self {
             latest_builds,
+            hotfix_pages: Vec::new(),
+            failing_hotfix_requests: Mutex::new(0),
             asked: Mutex::new(Vec::new()),
         }
     }
+
+    fn forever() -> Self {
+        Self::new(r#"{"wow":{"version":"12.1.5.70961"},"wowf":{"version":"1.60.1.70959"}}"#)
+    }
+
+    fn hotfix_page(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        let mut failing = self.failing_hotfix_requests.lock().unwrap();
+        if *failing > 0 {
+            *failing -= 1;
+            return Err(FetchError::Transport("connection reset".to_string()));
+        }
+        let page = url
+            .strip_prefix(&format!("{WAGO_HOTFIXES_URL}{HOTFIX_SEARCH}"))
+            .and_then(|page| page.parse::<usize>().ok())
+            .and_then(|page| self.hotfix_pages.get(page - 1))
+            .ok_or(FetchError::Status(404))?;
+        Ok(page.as_bytes().to_vec())
+    }
+}
+
+/// A hotfix page of `last_page` with enUS ItemSparse rows of `(item, push, name)`, escaped the
+/// way the site writes its `data-page` attribute.
+fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
+    let data: Vec<serde_json::Value> = rows
+        .iter()
+        .map(|&(item, push, name)| {
+            serde_json::json!({
+                "push_id": push, "record_id": item, "status": 1, "table_name": "ItemSparse",
+                "locale": "enUS", "data": [item, name, 3],
+            })
+        })
+        .collect();
+    let page =
+        serde_json::json!({ "props": { "hotfixes": { "data": data, "last_page": last_page } } });
+    let escaped = page
+        .to_string()
+        .replace('&', "&amp;")
+        .replace('"', "&quot;");
+    format!("<div id=\"app\" data-page=\"{escaped}\"></div>")
 }
 
 impl Fetch for FakeWago {
     fn get(&self, url: &str) -> Result<Vec<u8>, FetchError> {
         self.asked.lock().unwrap().push(url.to_string());
+        if url.starts_with(WAGO_HOTFIXES_URL) {
+            return self.hotfix_page(url);
+        }
         let table = url
             .strip_prefix("https://wago.tools/db2/")
             .and_then(|rest| rest.split('/').next());
@@ -55,6 +108,11 @@ impl Fetch for FakeWago {
             Some("TalentTab") => TALENT_TAB,
             Some("SkillLineXTraitTree") => SKILL_LINE_X_TRAIT_TREE,
             Some("ChrSpecialization") => CHR_SPECIALIZATION,
+            Some("Item") => ITEM,
+            Some("ItemSparse") => ITEM_SPARSE,
+            Some("ItemModifiedAppearance") => ITEM_MODIFIED_APPEARANCE,
+            Some("ItemAppearance") => ITEM_APPEARANCE,
+            Some("SpellItemEnchantment") => SPELL_ITEM_ENCHANTMENT,
             _ => return Err(FetchError::Status(404)),
         };
         Ok(body.as_bytes().to_vec())
@@ -63,8 +121,7 @@ impl Fetch for FakeWago {
 
 #[test]
 fn forever_tables_come_from_the_latest_forever_build() {
-    let wago =
-        FakeWago::new(r#"{"wow":{"version":"12.1.5.70961"},"wowf":{"version":"1.60.1.70959"}}"#);
+    let wago = FakeWago::forever();
 
     let tables = download_forever_tables(&wago).unwrap();
 
@@ -80,12 +137,14 @@ fn forever_tables_come_from_the_latest_forever_build() {
         ("Feral Combat", "ability_racial_bearform")
     );
     assert_eq!(tables.talent_trees.class_of_spec(1484), Some(11));
+    assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
+    assert_eq!(tables.gear.enchants.get(1).unwrap().name, "Bark Polish");
     let asked = wago.asked.lock().unwrap();
     let tables_asked: Vec<&String> = asked
         .iter()
         .filter(|url| url.as_str() != WAGO_LATEST_BUILDS_URL)
         .collect();
-    assert_eq!(tables_asked.len(), 12, "asked {asked:?}");
+    assert_eq!(tables_asked.len(), 17, "asked {asked:?}");
     for url in tables_asked {
         assert!(url.ends_with("/csv?build=1.60.1.70959"), "asked {url}");
     }
@@ -98,4 +157,63 @@ fn a_latest_builds_answer_without_forever_is_an_error() {
     let err = download_forever_tables(&wago).err().unwrap();
 
     assert!(matches!(err, DownloadError::NoBuild("wowf")), "got {err}");
+}
+
+#[test]
+fn forever_item_names_come_from_every_hotfix_page() {
+    let mut wago = FakeWago::forever();
+    wago.hotfix_pages = vec![
+        hotfix_page(2, &[(1002, 7, "Old Bark Boots"), (1002, 9, "Bark Boots")]),
+        hotfix_page(2, &[(1001, 8, "Mossy Bark Helm"), (3001, 8, "Acorn Snack")]),
+    ];
+    *wago.failing_hotfix_requests.lock().unwrap() = 1;
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    let merged = merge_forever_item_hotfixes(&wago, &mut tables).unwrap();
+
+    assert_eq!(merged, 2, "item 3001 is no gear");
+    assert_eq!(tables.gear.items.get(1001).unwrap().name, "Mossy Bark Helm");
+    assert_eq!(tables.gear.items.get(1002).unwrap().name, "Bark Boots");
+    let hotfix_requests = wago
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|url| url.starts_with(WAGO_HOTFIXES_URL))
+        .count();
+    assert_eq!(hotfix_requests, 3, "a failed page is asked again");
+}
+
+#[test]
+fn a_hotfix_search_without_gear_is_an_error() {
+    let mut wago = FakeWago::forever();
+    wago.hotfix_pages = vec![hotfix_page(1, &[(3001, 8, "Acorn Snack")])];
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    let err = merge_forever_item_hotfixes(&wago, &mut tables).unwrap_err();
+
+    assert!(matches!(err, HotfixError::NoItems), "got {err}");
+    assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
+}
+
+#[test]
+fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
+    let wago = FakeWago::forever();
+    *wago.failing_hotfix_requests.lock().unwrap() = usize::MAX;
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    let err = merge_forever_item_hotfixes(&wago, &mut tables).unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            HotfixError::Page {
+                page: 1,
+                error: HotfixPageError::Fetch(FetchError::Transport(_))
+            }
+        ),
+        "got {err}"
+    );
+    assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
+    assert_eq!(tables.gear.items.get(1002), None);
 }

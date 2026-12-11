@@ -14,3 +14,7 @@ pub(crate) fn column(
         .position(|header| header == name)
         .ok_or(MissingColumn(name))
 }
+
+pub(crate) fn field<T: std::str::FromStr>(record: &csv::StringRecord, col: usize) -> Option<T> {
+    record.get(col)?.parse().ok()
+}

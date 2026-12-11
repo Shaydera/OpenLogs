@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{MissingColumn, column, field};
 
 /// `DungeonEncounter.DifficultyID` of a row that holds on every difficulty.
 const ANY_DIFFICULTY: u32 = 0;
@@ -184,15 +184,17 @@ fn read_keys(csv_bytes: &[u8]) -> Result<Vec<KeyRow>, DungeonTableError> {
     let mut keys = Vec::new();
     for record in reader.records() {
         let record = record?;
-        let number = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        let (Some(id), Some(map_id)) = (number(id_col), number(map_col)) else {
+        let (Some(id), Some(map_id)) = (
+            field::<u32>(&record, id_col),
+            field::<u32>(&record, map_col),
+        ) else {
             continue;
         };
         keys.push(KeyRow {
             id,
             map_id,
             name: record.get(name_col).unwrap_or_default().to_string(),
-            criteria: limit_cols.map(|col| number(col).unwrap_or(0)),
+            criteria: limit_cols.map(|col| field::<u32>(&record, col).unwrap_or(0)),
         });
     }
     Ok(keys)
@@ -210,10 +212,11 @@ fn read_bosses(csv_bytes: &[u8]) -> Result<HashMap<u32, Vec<DungeonBoss>>, Dunge
     let mut rows: HashMap<u32, Vec<(i64, DungeonBoss)>> = HashMap::new();
     for record in reader.records() {
         let record = record?;
-        let number = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        let (Some(encounter_id), Some(map_id), Some(difficulty)) =
-            (number(id_col), number(map_col), number(difficulty_col))
-        else {
+        let (Some(encounter_id), Some(map_id), Some(difficulty)) = (
+            field::<u32>(&record, id_col),
+            field::<u32>(&record, map_col),
+            field::<u32>(&record, difficulty_col),
+        ) else {
             continue;
         };
         if difficulty != ANY_DIFFICULTY && difficulty != MYTHIC_KEYSTONE
@@ -221,10 +224,7 @@ fn read_bosses(csv_bytes: &[u8]) -> Result<HashMap<u32, Vec<DungeonBoss>>, Dunge
         {
             continue;
         }
-        let order = record
-            .get(order_col)
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(0);
+        let order = field::<i64>(&record, order_col).unwrap_or(0);
         let boss = DungeonBoss {
             encounter_id,
             name: record.get(name_col).unwrap_or_default().to_string(),

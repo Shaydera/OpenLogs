@@ -1,3 +1,24 @@
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(crate) struct IconNames<'a> {
+    names: Vec<&'a str>,
+    positions: HashMap<&'a str, usize>,
+}
+
+impl<'a> IconNames<'a> {
+    pub(crate) fn position(&mut self, name: &'a str) -> usize {
+        *self.positions.entry(name).or_insert_with(|| {
+            self.names.push(name);
+            self.names.len() - 1
+        })
+    }
+
+    pub(crate) fn into_names(self) -> Vec<&'a str> {
+        self.names
+    }
+}
+
 /// zamimg icon name for a game file name: lowercase, without `.blp`, spaces as `-`.
 pub fn icon_name_from_file(file_name: &str) -> String {
     let lower = file_name.to_ascii_lowercase();
