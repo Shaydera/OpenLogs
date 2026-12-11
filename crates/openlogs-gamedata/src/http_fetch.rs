@@ -16,6 +16,11 @@ impl HttpFetch {
         Self::with_timeout(Duration::from_secs(15 * 60))
     }
 
+    /// Web pages such as the hotfix list, whose callers ask a slow page again.
+    pub fn for_web_pages() -> Self {
+        Self::with_timeout(Duration::from_secs(60))
+    }
+
     fn with_timeout(timeout: Duration) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(10)))

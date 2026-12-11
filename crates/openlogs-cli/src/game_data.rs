@@ -4,12 +4,13 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openlogs_gamedata::{
-    HttpFetch, RetailTables, download_dungeons, download_forever_tables, download_map_art,
-    download_retail_tables, download_spell_classes, merge_forever_item_hotfixes,
+    ForeverTables, HotfixCrawl, HttpFetch, RetailTables, download_dungeons,
+    download_forever_tables, download_map_art, download_retail_tables, download_spell_classes,
+    merge_forever_item_hotfixes,
 };
 
 /// Downloads the game data from wago.tools into the files the app loads from `game-data/`.
-pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
+pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Error>> {
     let fetch = HttpFetch::for_bulk_data();
     let RetailTables {
         spells,
@@ -21,10 +22,11 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let dungeons = download_dungeons(&fetch)?;
     let map_art = download_map_art(&fetch)?;
     let mut forever = download_forever_tables(&fetch)?;
-    let item_hotfixes = merge_forever_item_hotfixes(&fetch, &mut forever).unwrap_or_else(|err| {
-        eprintln!("warning: Forever item names come from the ItemSparse export only: {err}");
+    let item_hotfixes = if skip_item_hotfixes {
         0
-    });
+    } else {
+        merge_item_hotfixes(&mut forever)
+    };
     let fetched_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
 
     fs::create_dir_all(out_dir)?;
@@ -123,4 +125,12 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
         forever_dir.display()
     );
     Ok(())
+}
+
+fn merge_item_hotfixes(forever: &mut ForeverTables) -> usize {
+    let pages = HttpFetch::for_web_pages();
+    merge_forever_item_hotfixes(&pages, forever, &HotfixCrawl::from_now()).unwrap_or_else(|err| {
+        eprintln!("warning: Forever item names come from the ItemSparse export only: {err}");
+        0
+    })
 }

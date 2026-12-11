@@ -44,6 +44,10 @@ enum Command {
     ExportGameData {
         /// Directory the app serves as `game-data/`, e.g. `ui/public/game-data`.
         out_dir: PathBuf,
+        /// Name Forever items from the ItemSparse export only, without crawling the item hotfix
+        /// pages (about 25 minutes); for local runs.
+        #[arg(long)]
+        skip_item_hotfixes: bool,
     },
 }
 
@@ -71,7 +75,10 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::ExportGameData { out_dir } => match game_data::export(&out_dir) {
+        Command::ExportGameData {
+            out_dir,
+            skip_item_hotfixes,
+        } => match game_data::export(&out_dir, skip_item_hotfixes) {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: cannot export game data: {err}");

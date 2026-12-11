@@ -1,3 +1,6 @@
+use std::thread;
+use std::time::{Duration, Instant};
+
 use thiserror::Error;
 
 use crate::boss_portraits::{BossPortraitError, BossPortraitTable};
@@ -31,10 +34,13 @@ pub const WAGO_MAP_URL: &str = "https://wago.tools/db2/Map/csv";
 pub const WAGO_LATEST_BUILDS_URL: &str = "https://wago.tools/api/builds/latest";
 pub const FOREVER_PRODUCT: &str = "wowf";
 pub const WAGO_HOTFIXES_URL: &str = "https://wago.tools/hotfixes";
-// A search the site stopped filtering would list every hotfix (about 300k pages) and outlast the
-// release job; today's item search lists about 730.
+// A search the site stopped filtering would list every hotfix (about 300k pages), which fails at
+// once instead of crawling until the deadline; today's item search lists about 730.
 const MAX_HOTFIX_PAGES: u32 = 1500;
 const HOTFIX_PAGE_ATTEMPTS: u32 = 3;
+// Leaves the rest of the release's one-hour game-data job time to finish.
+const HOTFIX_CRAWL_TIME: Duration = Duration::from_secs(30 * 60);
+const HOTFIX_RETRY_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Error)]
 pub enum DownloadError {
@@ -75,8 +81,26 @@ pub enum HotfixError {
     Page { page: u32, error: HotfixPageError },
     #[error("the hotfix search lists {0} pages, more than {MAX_HOTFIX_PAGES}")]
     TooManyPages(u32),
+    #[error("the hotfix crawl ran out of time before page {0}")]
+    OutOfTime(u32),
     #[error("the hotfix search named no weapon, armour or gem")]
     NoItems,
+}
+
+/// When the item hotfix crawl gives up, and how long it waits before asking a failed page again.
+pub struct HotfixCrawl {
+    pub deadline: Instant,
+    pub retry_wait: Duration,
+}
+
+impl HotfixCrawl {
+    /// The bounds of an export: 30 minutes from now, 2 s before each retry.
+    pub fn from_now() -> Self {
+        Self {
+            deadline: Instant::now() + HOTFIX_CRAWL_TIME,
+            retry_wait: HOTFIX_RETRY_WAIT,
+        }
+    }
 }
 
 /// The tables read from the spells' `SpellMisc` rows.
@@ -179,8 +203,9 @@ pub fn download_forever_tables<F: Fetch>(fetch: &F) -> Result<ForeverTables, Dow
 pub fn merge_forever_item_hotfixes<F: Fetch>(
     fetch: &F,
     forever: &mut ForeverTables,
+    crawl: &HotfixCrawl,
 ) -> Result<usize, HotfixError> {
-    let rows = crawl_item_hotfixes(fetch, &forever.build)?;
+    let rows = crawl_item_hotfixes(fetch, &forever.build, crawl)?;
     let items = forever.gear.items.hotfix_items(rows);
     match forever.gear.items.merge_hotfixes(items) {
         0 => Err(HotfixError::NoItems),
@@ -188,7 +213,11 @@ pub fn merge_forever_item_hotfixes<F: Fetch>(
     }
 }
 
-fn crawl_item_hotfixes<F: Fetch>(fetch: &F, build: &str) -> Result<Vec<HotfixRow>, HotfixError> {
+fn crawl_item_hotfixes<F: Fetch>(
+    fetch: &F,
+    build: &str,
+    crawl: &HotfixCrawl,
+) -> Result<Vec<HotfixRow>, HotfixError> {
     let build_number = build
         .rsplit('.')
         .next()
@@ -202,7 +231,7 @@ fn crawl_item_hotfixes<F: Fetch>(fetch: &F, build: &str) -> Result<Vec<HotfixRow
         let url = format!(
             "{WAGO_HOTFIXES_URL}?search=enus%25%20{build_number}%20itemsparse%20%5B&page={page}"
         );
-        let read = hotfix_page(fetch, &url).map_err(|error| HotfixError::Page { page, error })?;
+        let read = hotfix_page(fetch, &url, page, crawl)?;
         if read.last_page > MAX_HOTFIX_PAGES {
             return Err(HotfixError::TooManyPages(read.last_page));
         }
@@ -214,16 +243,28 @@ fn crawl_item_hotfixes<F: Fetch>(fetch: &F, build: &str) -> Result<Vec<HotfixRow
     }
 }
 
-fn hotfix_page<F: Fetch>(fetch: &F, url: &str) -> Result<HotfixPage, HotfixPageError> {
+fn hotfix_page<F: Fetch>(
+    fetch: &F,
+    url: &str,
+    page: u32,
+    crawl: &HotfixCrawl,
+) -> Result<HotfixPage, HotfixError> {
     let mut attempt = 1;
     loop {
+        if Instant::now() >= crawl.deadline {
+            return Err(HotfixError::OutOfTime(page));
+        }
         let read = fetch
             .get(url)
             .map_err(HotfixPageError::Fetch)
             .and_then(|html| read_hotfix_page(&html));
         match read {
-            Err(_) if attempt < HOTFIX_PAGE_ATTEMPTS => attempt += 1,
-            read => return read,
+            Ok(read) => return Ok(read),
+            Err(_) if attempt < HOTFIX_PAGE_ATTEMPTS => {
+                attempt += 1;
+                thread::sleep(crawl.retry_wait);
+            }
+            Err(error) => return Err(HotfixError::Page { page, error }),
         }
     }
 }

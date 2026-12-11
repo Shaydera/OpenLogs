@@ -1,7 +1,8 @@
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, HotfixError, HotfixPageError, WAGO_HOTFIXES_URL,
+    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, WAGO_HOTFIXES_URL,
     WAGO_LATEST_BUILDS_URL, download_forever_tables, merge_forever_item_hotfixes,
 };
 
@@ -86,6 +87,17 @@ fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
         .replace('&', "&amp;")
         .replace('"', "&quot;");
     format!("<div id=\"app\" data-page=\"{escaped}\"></div>")
+}
+
+fn crawl_until(deadline: Instant) -> HotfixCrawl {
+    HotfixCrawl {
+        deadline,
+        retry_wait: Duration::ZERO,
+    }
+}
+
+fn unhurried_crawl() -> HotfixCrawl {
+    crawl_until(Instant::now() + Duration::from_secs(600))
 }
 
 impl Fetch for FakeWago {
@@ -177,7 +189,7 @@ fn forever_item_names_come_from_every_hotfix_page() {
     *wago.failing_hotfix_requests.lock().unwrap() = 1;
     let mut tables = download_forever_tables(&wago).unwrap();
 
-    let merged = merge_forever_item_hotfixes(&wago, &mut tables).unwrap();
+    let merged = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap();
 
     assert_eq!(merged, 2, "item 3001 is no gear");
     assert_eq!(tables.gear.items.get(1001).unwrap().name, "Mossy Bark Helm");
@@ -198,7 +210,7 @@ fn a_hotfix_search_without_gear_is_an_error() {
     wago.hotfix_pages = vec![hotfix_page(1, &[(3001, 8, "Acorn Snack")])];
     let mut tables = download_forever_tables(&wago).unwrap();
 
-    let err = merge_forever_item_hotfixes(&wago, &mut tables).unwrap_err();
+    let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
 
     assert!(matches!(err, HotfixError::NoItems), "got {err}");
     assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
@@ -210,7 +222,7 @@ fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
     *wago.failing_hotfix_requests.lock().unwrap() = usize::MAX;
     let mut tables = download_forever_tables(&wago).unwrap();
 
-    let err = merge_forever_item_hotfixes(&wago, &mut tables).unwrap_err();
+    let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
 
     assert!(
         matches!(
@@ -223,5 +235,18 @@ fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
         "got {err}"
     );
     assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
+    assert_eq!(tables.gear.items.get(1002), None);
+}
+
+#[test]
+fn a_hotfix_crawl_past_its_deadline_keeps_the_csv_item_names() {
+    let mut wago = FakeWago::forever();
+    wago.hotfix_pages = vec![hotfix_page(1, &[(1002, 9, "Bark Boots")])];
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    let err =
+        merge_forever_item_hotfixes(&wago, &mut tables, &crawl_until(Instant::now())).unwrap_err();
+
+    assert!(matches!(err, HotfixError::OutOfTime(1)), "got {err}");
     assert_eq!(tables.gear.items.get(1002), None);
 }
