@@ -109,7 +109,7 @@ pub struct ChallengeModeEnd {
     pub total_time_ms: u64,
 }
 
-/// Player snapshot written right after `ENCOUNTER_START`. Gear is not modelled yet.
+/// Player snapshot written right after `ENCOUNTER_START`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CombatantInfo<'a> {
     pub guid: &'a str,
@@ -117,17 +117,127 @@ pub struct CombatantInfo<'a> {
     pub spec_id: u32,
     /// As logged, `[(node,entry,rank),…]`; empty when the line has none.
     pub talents: &'a str,
+    /// `None` when any stat field is missing or not a number.
+    pub stats: Option<CombatantStats>,
+    /// As logged, `[(item,level,(enchants),(bonuses),(gems)),…]`; empty when the line has none.
+    pub gear: &'a str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CombatantStats {
+    pub strength: u32,
+    pub agility: u32,
+    pub stamina: u32,
+    pub intellect: u32,
+    /// Fields 7-10; not named yet (retail logs zeros, Forever a value in the first).
+    pub after_intellect: [u32; 4],
+    pub crit: [u32; 3],
+    pub speed: u32,
+    pub leech: u32,
+    pub haste: [u32; 3],
+    pub avoidance: u32,
+    pub mastery: u32,
+    pub versatility: [u32; 3],
+    pub armor: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TalentPick {
+    pub node: u32,
+    pub entry: u32,
+    pub rank: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GearSlot<'a> {
+    /// Position in the logged list, from 0.
+    pub position: u8,
+    pub item_id: u32,
+    pub item_level: u32,
+    pub enchants: [u32; 3],
+    pub bonus_ids: &'a str,
+    pub gems: &'a str,
+}
+
+fn top_level_groups(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let open = rest.find('(')?;
+        let mut depth = 0;
+        for (offset, c) in rest[open..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let inner = &rest[open + 1..open + offset];
+                        rest = &rest[open + offset + 1..];
+                        return Some(inner);
+                    }
+                }
+                _ => {}
+            }
+        }
+        None
+    })
+}
+
+fn numbers(text: &str) -> impl Iterator<Item = u32> + '_ {
+    text.split(',').filter_map(|part| part.trim().parse().ok())
 }
 
 impl<'a> CombatantInfo<'a> {
     /// `(node, rank)` of each talent.
     pub fn talents(&self) -> impl Iterator<Item = (u32, u32)> + 'a {
-        self.talents.split(')').filter_map(|tuple| {
-            let mut parts = tuple.trim_start_matches(['[', ',', '(']).split(',');
-            let node = parts.next()?.parse().ok()?;
-            let rank = parts.nth(1)?.parse().ok()?;
-            Some((node, rank))
+        self.talent_picks().map(|pick| (pick.node, pick.rank))
+    }
+
+    pub fn talent_picks(&self) -> impl Iterator<Item = TalentPick> + 'a {
+        top_level_groups(self.talents).filter_map(|group| {
+            let mut values = numbers(group);
+            Some(TalentPick {
+                node: values.next()?,
+                entry: values.next()?,
+                rank: values.next()?,
+            })
         })
+    }
+
+    /// Every logged slot, empty ones (item 0) left out.
+    pub fn gear(&self) -> impl Iterator<Item = GearSlot<'a>> + 'a {
+        top_level_groups(self.gear)
+            .enumerate()
+            .filter_map(|(position, slot)| GearSlot::parse(position as u8, slot))
+            .filter(|slot| slot.item_id != 0)
+    }
+}
+
+impl<'a> GearSlot<'a> {
+    fn parse(position: u8, slot: &'a str) -> Option<Self> {
+        let mut head = slot.splitn(3, ',');
+        let item_id = head.next()?.trim().parse().ok()?;
+        let item_level = head.next()?.trim().parse().ok()?;
+        let mut lists = top_level_groups(head.next().unwrap_or(""));
+        let mut enchants = [0; 3];
+        for (target, value) in enchants.iter_mut().zip(numbers(lists.next().unwrap_or(""))) {
+            *target = value;
+        }
+        Some(Self {
+            position,
+            item_id,
+            item_level,
+            enchants,
+            bonus_ids: lists.next().unwrap_or(""),
+            gems: lists.next().unwrap_or(""),
+        })
+    }
+}
+
+impl GearSlot<'_> {
+    /// `(gem item, gem item level)` pairs.
+    pub fn gems(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let mut values = numbers(self.gems);
+        std::iter::from_fn(move || Some((values.next()?, values.next()?)))
     }
 }
 

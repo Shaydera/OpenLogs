@@ -39,13 +39,18 @@ jobs:
   game-data:
     needs: validate
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - name: Export game data from wago.tools
         run: cargo run --locked --release -p openlogs-cli -- export-game-data ui/public/game-data
+      - name: Warn when no item hotfix was merged
+        run: >-
+          node -e "const manifest = require('./ui/public/game-data/manifest.json');
+          if (manifest.forever.itemHotfixes === 0) console.log('::warning::Forever item names come
+          from the ItemSparse export only: the item hotfix crawl failed, see the export log')"
       - uses: actions/upload-artifact@v4
         with:
           name: openlogs-game-data

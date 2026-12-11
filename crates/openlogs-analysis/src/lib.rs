@@ -29,6 +29,7 @@ mod reports;
 mod resources;
 mod run_result;
 mod scope;
+mod setup;
 mod talent_specs;
 mod targets;
 mod timeline;
@@ -67,8 +68,8 @@ pub use interrupts::{
 };
 pub use links::AbilityLink;
 pub use load::{
-    load_fight, load_fight_file, load_fight_slice, load_fight_slice_with, note_roster_talents,
-    pair_melee_lines,
+    load_fight, load_fight_file, load_fight_slice, load_fight_slice_with, note_roster_setups,
+    note_roster_talents, pair_melee_lines,
 };
 pub use meter::{Meter, MeterCategory, MeterEntry, MeterKey, MeterRow, meter};
 pub use options::{FilterOption, OptionValue, SpellVariant, filter_options};
@@ -100,6 +101,7 @@ pub use resources::{
 };
 pub use run_result::{BossProgress, RunResult, run_result};
 pub use scope::{AbilityRef, Scope, Side, UnitRef, side_of, unit_of};
+pub use setup::{GearItem, Setup};
 pub use talent_specs::assign_talent_specs;
 pub use targets::{
     EnemyGroup, TargetDetail, UnitLife, WAVE_GAP_MS, Wave, enemy_groups, target_detail,

@@ -177,7 +177,7 @@ impl Indexer {
             }
         }
         match parse_line(text, fields) {
-            Ok(line) => self.builder.push(span, &line),
+            Ok(line) => self.builder.push(span, text, &line),
             Err(_) => {
                 let event = parse_header(text).ok().map(|(_, name)| name);
                 self.builder.push_broken(span, event);

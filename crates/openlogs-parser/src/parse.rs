@@ -1,11 +1,13 @@
 use crate::combat::parse_combat;
 use crate::event::{
-    ChallengeModeEnd, ChallengeModeStart, CombatantInfo, EncounterEnd, EncounterStart, Event,
-    LogLine,
+    ChallengeModeEnd, ChallengeModeStart, CombatantInfo, CombatantStats, EncounterEnd,
+    EncounterStart, Event, LogLine,
 };
 use crate::fields::Fields;
 use crate::tokenize::{split_fields, split_line};
 use crate::{ParseError, Timestamp};
+
+const COMBATANT_GEAR_FIELD: usize = 28;
 
 /// Parses one log line without its line terminator. `fields` is scratch space that callers
 /// reuse across lines to avoid allocations.
@@ -20,6 +22,20 @@ pub fn parse_line<'a>(line: &'a str, fields: &mut Vec<&'a str>) -> Result<LogLin
 /// [`parse_line`] with its own scratch buffer, for tests and one-off lines.
 pub fn parse(line: &str) -> Result<LogLine<'_>, ParseError> {
     parse_line(line, &mut Vec::new())
+}
+
+/// A `COMBATANT_INFO` line up to the end of its gear field, the last field [`CombatantInfo`]
+/// reads; the whole line when it has no gear field.
+pub fn combatant_info_through_gear(line: &str) -> &str {
+    let Ok((_, body)) = split_line(line) else {
+        return line;
+    };
+    let mut fields = Vec::new();
+    split_fields(body, &mut fields);
+    match fields.get(COMBATANT_GEAR_FIELD) {
+        Some(gear) => &line[..gear.as_ptr() as usize - line.as_ptr() as usize + gear.len()],
+        None => line,
+    }
 }
 
 /// Reads only the timestamp and the event name, for callers that skip most lines.
@@ -92,10 +108,31 @@ fn parse_event<'a>(f: &Fields<'_, 'a>) -> Result<Event<'a>, ParseError> {
             faction: f.num(2)?,
             spec_id: f.num(25)?,
             talents: f.str(26).unwrap_or(""),
+            stats: combatant_stats(f),
+            gear: f.str(COMBATANT_GEAR_FIELD).unwrap_or(""),
         }),
         name => match parse_combat(f)? {
             Some(event) => Event::Combat(event),
             None => Event::Unhandled { name },
         },
+    })
+}
+
+fn combatant_stats(f: &Fields) -> Option<CombatantStats> {
+    let n = |index| f.num(index).ok();
+    Some(CombatantStats {
+        strength: n(3)?,
+        agility: n(4)?,
+        stamina: n(5)?,
+        intellect: n(6)?,
+        after_intellect: [n(7)?, n(8)?, n(9)?, n(10)?],
+        crit: [n(11)?, n(12)?, n(13)?],
+        speed: n(14)?,
+        leech: n(15)?,
+        haste: [n(16)?, n(17)?, n(18)?],
+        avoidance: n(19)?,
+        mastery: n(20)?,
+        versatility: [n(21)?, n(22)?, n(23)?],
+        armor: n(24)?,
     })
 }

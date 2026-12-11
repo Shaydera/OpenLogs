@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{MissingColumn, column, field};
 
 use crate::icon_name::{icon_name_from_file, is_valid_icon_name};
 
@@ -52,9 +52,10 @@ impl BossPortraitTable {
         let mut encounters = BTreeMap::new();
         for record in reader.records() {
             let record = record?;
-            let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-            if let (Some(journal), Some(encounter)) = (parse(id_col), parse(encounter_col))
-                && encounter != 0
+            if let (Some(journal), Some(encounter)) = (
+                field::<u32>(&record, id_col),
+                field::<u32>(&record, encounter_col),
+            ) && encounter != 0
             {
                 encounters.insert(journal, encounter);
             }
@@ -70,12 +71,11 @@ impl BossPortraitTable {
         let mut creatures: HashMap<u32, Vec<(i64, u32, u32)>> = HashMap::new();
         for record in reader.records() {
             let record = record?;
-            let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-            let order = record.get(order_col).and_then(|v| v.parse::<i64>().ok());
+            let order = field::<i64>(&record, order_col);
             if let (Some(creature), Some(journal), Some(file), Some(order)) = (
-                parse(creature_col),
-                parse(journal_col),
-                parse(file_col),
+                field::<u32>(&record, creature_col),
+                field::<u32>(&record, journal_col),
+                field::<u32>(&record, file_col),
                 order,
             ) {
                 creatures
@@ -136,7 +136,7 @@ fn read_portrait_files(manifest: &[u8]) -> Result<HashMap<u32, String>, BossPort
         let in_journal = record
             .get(path_col)
             .is_some_and(|path| path.eq_ignore_ascii_case("Interface\\EncounterJournal\\"));
-        let id = record.get(id_col).and_then(|v| v.parse::<u32>().ok());
+        let id = field::<u32>(&record, id_col);
         if let (true, Some(id), Some(file)) = (in_journal, id, record.get(name_col)) {
             let name = icon_name_from_file(file);
             if name.starts_with(PORTRAIT_PREFIX)

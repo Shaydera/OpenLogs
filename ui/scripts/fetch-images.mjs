@@ -14,10 +14,25 @@ const ATTEMPTS = 4;
 const TIMEOUT_MS = 30_000;
 
 const readJson = async (path) => JSON.parse(await readFile(join(ui, path), 'utf8'));
-const [spellIcons, foreverSpellIcons, foreverTalentTrees, portraits, mapArt, classesSpecs] = await Promise.all([
+const [
+  spellIcons,
+  foreverSpellIcons,
+  foreverTalentTrees,
+  items,
+  foreverItems,
+  talentLayouts,
+  foreverTalentLayouts,
+  portraits,
+  mapArt,
+  classesSpecs,
+] = await Promise.all([
   readJson('public/game-data/spell-icons.json'),
   readJson('public/game-data/forever/spell-icons.json'),
   readJson('public/game-data/forever/talent-trees.json'),
+  readJson('public/game-data/items.json'),
+  readJson('public/game-data/forever/items.json'),
+  readJson('public/game-data/talent-layouts.json'),
+  readJson('public/game-data/forever/talent-layouts.json'),
   readJson('public/game-data/boss-portraits.json'),
   readJson('public/game-data/map-art.json'),
   readJson('../crates/openlogs-gamedata/data/classes_specs.json'),
@@ -27,6 +42,10 @@ const iconNames = [
   ...spellIcons.names,
   ...foreverSpellIcons.names,
   ...foreverTalentTrees.trees.map((tree) => tree.icon),
+  ...items.iconNames,
+  ...foreverItems.iconNames,
+  ...talentLayouts.iconNames,
+  ...foreverTalentLayouts.iconNames,
   ...classesSpecs.classes.map((c) => classIconName(c.token)),
   ...classesSpecs.specs.map((s) => s.icon),
   ...NAMED_ICONS,

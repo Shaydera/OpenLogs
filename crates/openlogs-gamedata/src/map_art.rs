@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{MissingColumn, column, field};
 
 /// `Map.InstanceType` of a raid.
 const RAID_INSTANCE: u32 = 2;
@@ -134,9 +134,7 @@ fn read_assignments(csv: &[u8]) -> Result<BTreeMap<u32, Assignment>, MapArtError
     let mut first: BTreeMap<u32, ((i64, u32), Assignment)> = BTreeMap::new();
     for record in reader.records() {
         let record = record?;
-        let int = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        let float = |col: usize| record.get(col).and_then(|v| v.parse::<f32>().ok());
-        let order = record.get(order_col).and_then(|v| v.parse::<i64>().ok());
+        let order = field::<i64>(&record, order_col);
         let (
             Some(ui_map),
             Some(map_id),
@@ -147,14 +145,14 @@ fn read_assignments(csv: &[u8]) -> Result<BTreeMap<u32, Assignment>, MapArtError
             Some(max_x),
             Some(max_y),
         ) = (
-            int(ui_map_col),
-            int(map_col),
+            field::<u32>(&record, ui_map_col),
+            field::<u32>(&record, map_col),
             order,
-            int(id_col),
-            float(min_x_col),
-            float(min_y_col),
-            float(max_x_col),
-            float(max_y_col),
+            field::<u32>(&record, id_col),
+            field::<f32>(&record, min_x_col),
+            field::<f32>(&record, min_y_col),
+            field::<f32>(&record, max_x_col),
+            field::<f32>(&record, max_y_col),
         )
         else {
             continue;
@@ -187,8 +185,10 @@ fn read_floors(csv: &[u8]) -> Result<HashMap<u32, u32>, MapArtError> {
     let mut floors = HashMap::new();
     for record in reader.records() {
         let record = record?;
-        let int = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        if let (Some(ui_map), Some(floor_index)) = (int(ui_map_col), int(floor_col)) {
+        if let (Some(ui_map), Some(floor_index)) = (
+            field::<u32>(&record, ui_map_col),
+            field::<u32>(&record, floor_col),
+        ) {
             floors.insert(ui_map, floor_index);
         }
     }
@@ -205,10 +205,11 @@ fn read_zones(csv: &[u8]) -> Result<HashMap<u32, u32>, MapArtError> {
     let mut top_level: HashMap<u32, Vec<u32>> = HashMap::new();
     for record in reader.records() {
         let record = record?;
-        let int = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        if let (Some(id), Some(continent), Some(0)) =
-            (int(id_col), int(continent_col), int(parent_col))
-        {
+        if let (Some(id), Some(continent), Some(0)) = (
+            field::<u32>(&record, id_col),
+            field::<u32>(&record, continent_col),
+            field::<u32>(&record, parent_col),
+        ) {
             top_level.entry(continent).or_default().push(id);
         }
     }
@@ -231,8 +232,10 @@ fn read_raid_maps(csv: &[u8]) -> Result<HashSet<u32>, MapArtError> {
     let mut raids = HashSet::new();
     for record in reader.records() {
         let record = record?;
-        let int = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        if let (Some(id), Some(RAID_INSTANCE)) = (int(id_col), int(instance_col)) {
+        if let (Some(id), Some(RAID_INSTANCE)) = (
+            field::<u32>(&record, id_col),
+            field::<u32>(&record, instance_col),
+        ) {
             raids.insert(id);
         }
     }
@@ -251,14 +254,12 @@ fn read_pins(csv: &[u8]) -> Result<BTreeMap<u32, BossPin>, MapArtError> {
     let mut journal = BTreeMap::new();
     for record in reader.records() {
         let record = record?;
-        let int = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        let float = |col: usize| record.get(col).and_then(|v| v.parse::<f32>().ok());
         if let (Some(id), Some(encounter), Some(ui_map_id), Some(u), Some(v)) = (
-            int(id_col),
-            int(encounter_col),
-            int(ui_map_col),
-            float(u_col),
-            float(v_col),
+            field::<u32>(&record, id_col),
+            field::<u32>(&record, encounter_col),
+            field::<u32>(&record, ui_map_col),
+            field::<f32>(&record, u_col),
+            field::<f32>(&record, v_col),
         ) && encounter != 0
             && ui_map_id != 0
         {

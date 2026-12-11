@@ -6,7 +6,7 @@ use std::path::Path;
 use openlogs_index::{FightSummary, LogIndex, MapBounds, Outcome, RosterEntry};
 use openlogs_parser::{
     CombatEvent, CombatKind, EncounterEnd, EncounterStart, Event as LogEvent, HealVia, Lines,
-    LogLine, Spell, Timestamp, parse_line,
+    LogLine, Spell, Timestamp, parse, parse_line,
 };
 
 use crate::actors::{ActorId, ActorKind, Actors, NOBODY, npc_logged_friendly};
@@ -17,6 +17,7 @@ use crate::fight::{
     PositionSample, PowerSample, RunEncounter, SpellId, SpellInfo, UnitHp, WorldMarkerInterval,
 };
 use crate::granted::note_heal_grants;
+use crate::setup::Setup;
 use crate::turned::logger_turned_spans;
 
 /// Loads one fight, including its prelude, from the complete log bytes.
@@ -100,6 +101,36 @@ pub fn note_roster_talents(fight: &mut Fight, summary: &FightSummary, index: &Lo
             fight.talents.entry(id).or_insert_with(|| talents.to_vec());
         }
     }
+}
+
+/// A combat pull's setup is the `COMBATANT_INFO` in force before its range, which only the
+/// index kept; a setup logged inside the range wins.
+pub fn note_roster_setups(fight: &mut Fight, summary: &FightSummary, index: &LogIndex) {
+    for entry in &summary.roster {
+        let Some(id) = fight.actors.id(&entry.guid) else {
+            continue;
+        };
+        if fight.setups.contains_key(&id) {
+            continue;
+        }
+        let Some(line) = index.snapshot_line_of(entry) else {
+            continue;
+        };
+        if let Ok(LogLine {
+            timestamp,
+            event: LogEvent::CombatantInfo(info),
+        }) = parse(line)
+        {
+            let logged_ms = ms_since(summary.start, timestamp);
+            fight
+                .setups
+                .insert(id, Setup::of(&info, logged_ms, timestamp));
+        }
+    }
+}
+
+fn ms_since(start: Timestamp, timestamp: Timestamp) -> i32 {
+    ((timestamp.0 - start.0) / 1_000).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
 }
 
 enum MeleeLine {
@@ -276,6 +307,7 @@ impl FightBuilder {
                 heal_grants: Vec::new(),
                 delayed_hits: Vec::new(),
                 talents: HashMap::new(),
+                setups: HashMap::new(),
                 in_bear_form_at_start: BTreeSet::new(),
                 roster: BTreeSet::new(),
                 flavor: None,
@@ -307,6 +339,10 @@ impl FightBuilder {
                 let id = self.fight.actors.intern_guid(info.guid);
                 self.fight.actors.set_spec(id, info.spec_id);
                 self.fight.talents.insert(id, info.talents().collect());
+                self.fight
+                    .setups
+                    .entry(id)
+                    .or_insert_with(|| Setup::of(info, t, line.timestamp));
             }
             LogEvent::Combat(event) => {
                 let converted = self.convert(t, event);
@@ -507,8 +543,7 @@ impl FightBuilder {
     }
 
     fn relative_ms(&self, timestamp: Timestamp) -> i32 {
-        ((timestamp.0 - self.start.0) / 1_000).clamp(i64::from(i32::MIN), i64::from(i32::MAX))
-            as i32
+        ms_since(self.start, timestamp)
     }
 
     fn convert(&mut self, t: i32, event: &CombatEvent<'_>) -> Event {

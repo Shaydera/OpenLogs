@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use openlogs_analysis::{
     Actors, Fight, LANDED_MATCH_MS, assign_talent_specs, infer_classes, load_fight_slice,
-    load_fight_slice_with, note_roster_talents,
+    load_fight_slice_with, note_roster_setups, note_roster_talents,
 };
 use openlogs_gamedata::{ChannelSpells, Curated, DungeonTable, SpellClasses, TalentTrees};
 use openlogs_index::{DataGame, FightSummary, GameFlavor, Indexer, LogIndex};
@@ -522,6 +522,7 @@ fn ready_for_reports(
     tables: &GameTables,
 ) {
     fight.flavor = index.flavor;
+    note_roster_setups(fight, summary, index);
     if !tables.talent_trees.is_empty() {
         note_roster_talents(fight, summary, index);
         assign_talent_specs(fight, &tables.talent_trees);

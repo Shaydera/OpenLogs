@@ -4,7 +4,7 @@ use openlogs_parser::Timestamp;
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever the index layout or its rules change; invalidates cached indexes.
-pub const INDEX_FORMAT_VERSION: u32 = 20;
+pub const INDEX_FORMAT_VERSION: u32 = 21;
 /// The combat log format this tool is built and tested against.
 pub const SUPPORTED_LOG_VERSION: u32 = 22;
 /// Lookback before `ENCOUNTER_START` that belongs to a fight (pre-pots, pre-casts).
@@ -62,6 +62,12 @@ impl GameFlavor {
     /// [`Self::name`], or "Unknown game" for a header without a `PROJECT_ID`.
     pub fn describe(flavor: Option<Self>) -> String {
         flavor.map_or_else(|| "Unknown game".to_string(), Self::name)
+    }
+
+    /// Whether the players' setups (stats, gear, talents) of a log of this game are kept: retail
+    /// and Forever only.
+    pub fn keeps_setup(flavor: Option<Self>) -> bool {
+        matches!(flavor, Some(Self::Retail | Self::Forever))
     }
 
     /// A player's name as shown, from the logged `Name-Realm-Region`. A Forever name may itself
@@ -136,6 +142,10 @@ pub struct LogIndex {
     /// `(node, rank)` talent lists, each once; roster entries refer to them by position.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub talent_sets: Vec<Vec<(u32, u32)>>,
+    /// Raw `COMBATANT_INFO` lines in force before combat pulls, each once; roster entries
+    /// refer to them by position.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub snapshot_lines: Vec<String>,
 }
 
 impl LogIndex {
@@ -145,6 +155,14 @@ impl LogIndex {
             .talent_set
             .and_then(|set| self.talent_sets.get(set as usize))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// The raw `COMBATANT_INFO` line in force before a combat pull for a roster entry.
+    pub fn snapshot_line_of(&self, entry: &RosterEntry) -> Option<&str> {
+        entry
+            .snapshot
+            .and_then(|line| self.snapshot_lines.get(line as usize))
+            .map(String::as_str)
     }
 
     pub fn empty() -> Self {
@@ -162,6 +180,7 @@ impl LogIndex {
             fights: Vec::new(),
             provisional: Vec::new(),
             talent_sets: Vec::new(),
+            snapshot_lines: Vec::new(),
         }
     }
 }
@@ -319,6 +338,11 @@ pub struct RosterEntry {
     /// whose spec comes from them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub talent_set: Option<u32>,
+    /// Position of the `COMBATANT_INFO` line in force before a combat pull in
+    /// [`LogIndex::snapshot_lines`]; `None` for boss pulls and runs, which
+    /// read their own lines from their range.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<u32>,
     /// In one of the [`BEAR_FORMS`] when the pull began, as the log last showed; kept for
     /// Forever only. Forms taken long before a pull leave no line inside it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

@@ -1,15 +1,16 @@
 //! Hits the real services. `cargo test -p openlogs-gamedata --test online -- --ignored`
 
 use openlogs_gamedata::{
-    HttpFetch, download_boss_portraits, download_dungeons, download_forever_tables,
-    download_map_art, download_spell_classes, download_spell_tables,
+    HttpFetch, download_dungeons, download_forever_tables, download_map_art,
+    download_retail_tables, download_spell_classes,
 };
 
 #[test]
 #[ignore = "needs network access to wago.tools"]
 fn wago_tools_provides_every_table() {
     let fetch = HttpFetch::for_bulk_data();
-    let spells = download_spell_tables(&fetch).unwrap();
+    let retail = download_retail_tables(&fetch).unwrap();
+    let spells = &retail.spells;
     assert!(
         spells.icons.len() > 100_000,
         "got {} spells",
@@ -45,7 +46,7 @@ fn wago_tools_provides_every_table() {
     );
     let dungeons = download_dungeons(&fetch).unwrap();
     assert!(dungeons.len() > 80, "got {} keys", dungeons.len());
-    let portraits = download_boss_portraits(&fetch).unwrap();
+    let portraits = &retail.boss_portraits;
     assert!(portraits.len() > 1_000, "got {} portraits", portraits.len());
     assert!(portraits.portrait(3492).is_some(), "Ula'tek has a portrait");
     let map_art = download_map_art(&fetch).unwrap();
@@ -62,6 +63,12 @@ fn wago_tools_provides_every_table() {
     let sszorak_room = map_art.maps[&2609];
     assert_eq!((sszorak_room.zone, sszorak_room.floor), (16915, Some(3)));
     assert_eq!(map_art.pins[&3420].ui_map_id, 2609, "Sszorak has a pin");
+    let layouts = &retail.talent_layouts;
+    let havoc = layouts.get(577).unwrap();
+    let sizes: Vec<usize> = havoc.trees.iter().map(|tree| tree.nodes.len()).collect();
+    assert_eq!(sizes, [42, 39], "class and spec tree of Havoc");
+    let hero: Vec<&str> = havoc.hero.iter().map(|tree| tree.name.as_str()).collect();
+    assert_eq!(hero, ["Fel-Scarred", "Aldrachi Reaver"]);
 }
 
 #[test]
@@ -105,6 +112,9 @@ fn wago_tools_provides_the_forever_tables() {
         Some("Combat")
     );
     assert_eq!(tables.talent_trees.class_of_spec(1484), Some(11));
+    let rogue_trees = &tables.talent_layouts.get(4).unwrap().trees;
+    let names: Vec<&str> = rogue_trees.iter().map(|tree| tree.name.as_str()).collect();
+    assert_eq!(names, ["Assassination", "Combat", "Subtlety"]);
     assert!(
         tables.classes.class_spell_count() > 1_000,
         "got {} class spells",

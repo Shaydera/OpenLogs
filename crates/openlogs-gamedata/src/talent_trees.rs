@@ -3,10 +3,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::csv_columns::{MissingColumn, column};
+use crate::csv_columns::{CsvReadError, MissingColumn, column, field, numbers, signed};
 
 use crate::specs::Role;
-use crate::spell_icons::{SpellIconError, read_icon_files};
+use crate::spell_icons::{SpellIconError, icon_or_file_id, read_icon_files};
 
 /// `TraitNode.PosX` where the middle and the right column of a class tree begin.
 const COLUMN_STARTS: [i64; 2] = [4000, 8000];
@@ -25,6 +25,12 @@ pub enum TalentTreesError {
     Empty,
     #[error("the columns of trait tree {0} do not name three trees of one class")]
     UnresolvedTree(u32),
+}
+
+impl From<CsvReadError> for TalentTreesError {
+    fn from(error: CsvReadError) -> Self {
+        error.into_table_error()
+    }
 }
 
 /// A Forever talent tree, named by the classic `TalentTab` it continues.
@@ -59,10 +65,13 @@ pub struct TalentTreeCsvs<'a> {
     pub node_x_entry: &'a [u8],
     pub node_entry: &'a [u8],
     pub definition: &'a [u8],
+    pub trait_edge: &'a [u8],
     pub talent: &'a [u8],
     pub talent_tab: &'a [u8],
     pub skill_line_x_trait_tree: &'a [u8],
     pub chr_specialization: &'a [u8],
+    pub spell_name: &'a [u8],
+    pub spell_misc: &'a [u8],
     pub manifest: &'a [u8],
 }
 
@@ -148,10 +157,7 @@ impl TalentTrees {
             .into_iter()
             .filter_map(|(id, class_mask, name, icon)| {
                 let class_id = class_of_mask(class_mask)?;
-                let icon = icons
-                    .get(&icon)
-                    .cloned()
-                    .unwrap_or_else(|| icon.to_string());
+                let icon = icon_or_file_id(&icons, icon);
                 Some((
                     id,
                     TalentTree {
@@ -204,6 +210,10 @@ impl TalentTrees {
 
     pub fn tree(&self, id: u32) -> Option<&TalentTree> {
         self.trees.get(&id)
+    }
+
+    pub(crate) fn tree_of_node(&self, node: u32) -> Option<&TalentTree> {
+        self.tree(*self.node_trees.get(&node)?)
     }
 
     pub fn class_of_spec(&self, spec_id: u32) -> Option<u32> {
@@ -289,11 +299,12 @@ fn classic_talent_tabs(talent: &[u8]) -> Result<HashMap<u32, u32>, TalentTreesEr
     let mut tabs = HashMap::new();
     for record in reader.records() {
         let record = record?;
-        let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
-        let Some(tab) = parse(tab_col) else { continue };
+        let Some(tab) = field::<u32>(&record, tab_col) else {
+            continue;
+        };
         for spell in rank_cols
             .iter()
-            .filter_map(|&col| parse(col))
+            .filter_map(|&col| field::<u32>(&record, col))
             .filter(|&s| s != 0)
         {
             tabs.insert(spell, tab);
@@ -315,60 +326,14 @@ fn talent_tabs(talent_tab: &[u8]) -> Result<Vec<(u32, u32, String, u32)>, Talent
     let mut tabs = Vec::new();
     for record in reader.records() {
         let record = record?;
-        let parse = |col: usize| record.get(col).and_then(|v| v.parse::<u32>().ok());
         if let (Some(id), Some(mask), Some(name), Some(icon)) = (
-            parse(cols[0]),
-            parse(cols[1]),
+            field::<u32>(&record, cols[0]),
+            field::<u32>(&record, cols[1]),
             record.get(cols[2]),
-            parse(cols[3]),
+            field::<u32>(&record, cols[3]),
         ) {
             tabs.push((id, mask, name.to_string(), icon));
         }
     }
     Ok(tabs)
-}
-
-fn numbers<const N: usize>(
-    csv_bytes: &[u8],
-    names: [&'static str; N],
-) -> Result<Vec<[u32; N]>, TalentTreesError> {
-    Ok(signed(csv_bytes, names)?
-        .into_iter()
-        .filter_map(|row| {
-            let mut values = [0; N];
-            for (value, &v) in values.iter_mut().zip(&row) {
-                *value = u32::try_from(v).ok()?;
-            }
-            Some(values)
-        })
-        .collect())
-}
-
-/// The named columns of every row where all of them are numbers.
-fn signed<const N: usize>(
-    csv_bytes: &[u8],
-    names: [&'static str; N],
-) -> Result<Vec<[i64; N]>, TalentTreesError> {
-    let mut reader = csv::Reader::from_reader(csv_bytes);
-    let headers = reader.headers()?.clone();
-    let mut cols = [0; N];
-    for (col, name) in cols.iter_mut().zip(names) {
-        *col = column(&headers, name)?;
-    }
-    let mut rows = Vec::new();
-    for record in reader.records() {
-        let record = record?;
-        let mut values = [0; N];
-        let complete = values.iter_mut().zip(cols).all(|(value, col)| {
-            record
-                .get(col)
-                .and_then(|v| v.parse::<i64>().ok())
-                .map(|v| *value = v)
-                .is_some()
-        });
-        if complete {
-            rows.push(values);
-        }
-    }
-    Ok(rows)
 }
