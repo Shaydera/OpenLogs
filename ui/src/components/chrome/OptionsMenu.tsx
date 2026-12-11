@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Side } from '../../api/types';
 import { useDismiss } from '../../hooks/useDismiss';
 import { formatEventTimeTenths, formatOrdinal } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { effectiveView } from '../../reportViews';
 import { cutoffOffered, type FightTab, useApp } from '../../store';
+import { useDeathCutoffDraft } from './useDeathCutoffDraft';
 
 function augCreditApplies(tab: FightTab, perspective: Side, inDetail: boolean): boolean {
   if (inDetail) return tab === 'damage' || tab === 'healing';
@@ -19,31 +20,10 @@ function optionsTitle(augOff: boolean, includeOverkill: boolean): string {
   return t('options.title');
 }
 
-const MAX_DEATH_CUTOFF = 999;
-
-function parseDeathCutoff(text: string): number | null {
-  const n = Number(text);
-  return text.trim() !== '' && Number.isInteger(n) && n >= 1 && n <= MAX_DEATH_CUTOFF ? n : null;
-}
-
 function DeathCutoffInput() {
   const deathCutoff = useApp((s) => s.deathCutoff);
-  const setDeathCutoff = useApp((s) => s.setDeathCutoff);
   const cutoffMs = useApp((s) => (s.overviewCutoff === s.deathCutoff ? (s.overview?.timeline.cutoffMs ?? null) : null));
-  const loading = useApp((s) => s.fightLoading);
-  const [draft, setDraft] = useState(deathCutoff === null ? '' : String(deathCutoff));
-  const cancelled = useRef(false);
-  useEffect(() => setDraft(deathCutoff === null ? '' : String(deathCutoff)), [deathCutoff]);
-  const commit = () => {
-    // Escape closes the menu, and the blur that follows must not apply the draft it discarded.
-    if (cancelled.current) {
-      cancelled.current = false;
-      return;
-    }
-    const next = parseDeathCutoff(draft);
-    setDraft(next === null ? '' : String(next));
-    if (next !== deathCutoff) void setDeathCutoff(next);
-  };
+  const field = useDeathCutoffDraft();
   const hint =
     deathCutoff !== null && cutoffMs !== null
       ? t('options.deathCutoffHint', { nth: formatOrdinal(deathCutoff), time: formatEventTimeTenths(cutoffMs) })
@@ -54,18 +34,8 @@ function DeathCutoffInput() {
         type="number"
         className="options-number"
         aria-label={t('options.deathCutoff')}
-        min={1}
-        max={MAX_DEATH_CUTOFF}
-        step={1}
-        value={draft}
         placeholder={t('options.deathCutoffOff')}
-        disabled={loading}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
-          if (e.key === 'Escape') cancelled.current = true;
-        }}
+        {...field}
       />
       <span>
         {t('options.deathCutoff')}

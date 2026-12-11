@@ -23,3 +23,9 @@ export function t(key: MessageKey, params: Params = {}): string {
     return name === 'count' && typeof value === 'number' ? countFormat.format(value) : String(value);
   });
 }
+
+/** The message split at its `{slot}` placeholder, for putting a control in that place. */
+export function tAround(key: MessageKey, slot: string, params: Params = {}): [string, string] {
+  const [before = '', after = ''] = t(key, params).split(`{${slot}}`);
+  return [before, after];
+}

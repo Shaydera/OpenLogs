@@ -1,6 +1,7 @@
-import { formatEventTimeTenths, formatInteger, formatOrdinal } from '../../i18n/format';
-import { t } from '../../i18n/i18n';
+import { formatEventTimeTenths, formatInteger, formatOrdinal, ordinalAround } from '../../i18n/format';
+import { type MessageKey, t, tAround } from '../../i18n/i18n';
 import { cutoffOffered, useApp } from '../../store';
+import { useDeathCutoffDraft } from './useDeathCutoffDraft';
 
 function SkullIcon() {
   return (
@@ -13,6 +14,11 @@ function SkullIcon() {
   );
 }
 
+function typedOrdinalAround(text: string): [string, string] {
+  const n = Number(text);
+  return text.trim() !== '' && Number.isInteger(n) && n >= 0 ? ordinalAround(n) : ['', ''];
+}
+
 export function DeathCutoffChip() {
   const deathCutoff = useApp((s) => s.deathCutoff);
   const offered = useApp(cutoffOffered);
@@ -22,28 +28,39 @@ export function DeathCutoffChip() {
   const deaths = useApp((s) => s.overview?.timeline.markers.deaths.length ?? 0);
   const setPulls = useApp((s) => s.setPulls);
   const setDeathCutoff = useApp((s) => s.setDeathCutoff);
+  const field = useDeathCutoffDraft();
   if (deathCutoff === null || !offered) return null;
-  const nth = formatOrdinal(deathCutoff);
   const cutPulls = setPulls?.filter((p) => p.cutoffMs !== null).length ?? 0;
-  const uncut = deaths >= deathCutoff ? 'cutoff.nothingCut' : 'cutoff.notReached';
+  const label: MessageKey = inSet
+    ? 'cutoff.setUntil'
+    : !loaded || cutoffMs !== null
+      ? 'cutoff.until'
+      : deaths >= deathCutoff
+        ? 'cutoff.nothingCut'
+        : 'cutoff.notReached';
+  const detail = inSet
+    ? loaded && t('cutoff.setCut', { cut: formatInteger(cutPulls), count: formatInteger(setPulls?.length ?? 0) })
+    : loaded && cutoffMs !== null && formatEventTimeTenths(cutoffMs);
+  const [before, after] = tAround(label, 'nth');
+  const [beforeNumber, afterNumber] = typedOrdinalAround(field.value);
+  // One tree for every state, so the field keeps its focus while the cut pull reloads.
   return (
     <span className="death-chip">
       <SkullIcon />
-      {inSet ? (
-        <>
-          <span>{t('cutoff.setUntil', { nth })}</span>
-          {loaded && <span className="death-chip-time">{t('cutoff.setCut', { cut: formatInteger(cutPulls), count: formatInteger(setPulls?.length ?? 0) })}</span>}
-        </>
-      ) : !loaded ? (
-        <span>{t('cutoff.until', { nth })}</span>
-      ) : cutoffMs === null ? (
-        <span>{t(uncut, { nth })}</span>
-      ) : (
-        <>
-          <span>{t('cutoff.until', { nth })}</span>
-          <span className="death-chip-time">{formatEventTimeTenths(cutoffMs)}</span>
-        </>
-      )}
+      <span>
+        {before}
+        {beforeNumber}
+        <input
+          type="number"
+          className="death-chip-number"
+          aria-label={t('options.deathCutoff')}
+          style={{ width: `${Math.max(field.value.length, 1)}ch` }}
+          {...field}
+        />
+        {afterNumber}
+        {after}
+      </span>
+      {detail && <span className="death-chip-time">{detail}</span>}
       <button type="button" className="death-chip-clear" aria-label={t('cutoff.clear')} onClick={() => void setDeathCutoff(null)}>
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true">
           <path d="M2 2l6 6M8 2l-6 6" />
