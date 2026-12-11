@@ -1,6 +1,6 @@
 use openlogs_parser::{
-    ChallengeModeEnd, ChallengeModeStart, CombatantInfo, EncounterEnd, EncounterStart, Event,
-    ParseError, Timestamp, parse, parse_header,
+    ChallengeModeEnd, ChallengeModeStart, CombatantInfo, CombatantStats, EncounterEnd,
+    EncounterStart, Event, GearSlot, ParseError, TalentPick, Timestamp, parse, parse_header,
 };
 
 fn event(line: &str) -> Event<'_> {
@@ -275,4 +275,90 @@ fn malformed_lines_report_why() {
     ] {
         assert_eq!(parse(line).unwrap_err(), expected, "{line}");
     }
+}
+
+fn combatant_line(stats: &str, tail: &str) -> String {
+    format!("10/8/2026 20:41:00.0000  COMBATANT_INFO,Player-1-0A,0,{stats},577,{tail}")
+}
+
+const STATS: &str = "11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32";
+
+#[test]
+fn combatant_info_reads_every_stat_field() {
+    let line = combatant_line(STATS, "[],(0,0,0,0),[]");
+    let info = combatant_info(&line);
+    assert_eq!(info.spec_id, 577);
+    assert_eq!(
+        info.stats,
+        Some(CombatantStats {
+            strength: 11,
+            agility: 12,
+            stamina: 13,
+            intellect: 14,
+            after_intellect: [15, 16, 17, 18],
+            crit: [19, 20, 21],
+            speed: 22,
+            leech: 23,
+            haste: [24, 25, 26],
+            avoidance: 27,
+            mastery: 28,
+            versatility: [29, 30, 31],
+            armor: 32,
+        })
+    );
+}
+
+#[test]
+fn combatant_info_reads_gear_with_enchants_and_gem_pairs() {
+    let gear =
+        "[(1001,300,(7001,7002,0),(10,11),(2001,290,2002,291)),(0,0,(),(),()),(1003,310,(),(),())]";
+    let line = combatant_line(STATS, &format!("[],(0,0,0,0),{gear}"));
+    let info = combatant_info(&line);
+    let slots: Vec<GearSlot> = info.gear().collect();
+    assert_eq!(slots.len(), 2);
+    assert_eq!(
+        (slots[0].position, slots[0].item_id, slots[0].item_level),
+        (0, 1001, 300)
+    );
+    assert_eq!(slots[0].enchants, [7001, 7002, 0]);
+    assert_eq!(slots[0].bonus_ids, "10,11");
+    assert_eq!(
+        slots[0].gems().collect::<Vec<_>>(),
+        [(2001, 290), (2002, 291)]
+    );
+    assert_eq!((slots[1].position, slots[1].item_id), (2, 1003));
+    assert_eq!(slots[1].enchants, [0, 0, 0]);
+    assert_eq!(slots[1].gems().count(), 0);
+}
+
+#[test]
+fn combatant_info_keeps_the_talent_entry() {
+    let line = combatant_line(STATS, "[(100,200,1),(101,203,2)],(0,0,0,0),[]");
+    let info = combatant_info(&line);
+    assert_eq!(
+        info.talent_picks().collect::<Vec<_>>(),
+        [
+            TalentPick {
+                node: 100,
+                entry: 200,
+                rank: 1
+            },
+            TalentPick {
+                node: 101,
+                entry: 203,
+                rank: 2
+            },
+        ]
+    );
+    assert_eq!(info.talents().collect::<Vec<_>>(), [(100, 1), (101, 2)]);
+}
+
+#[test]
+fn combatant_info_without_stats_still_reads_spec_and_talents() {
+    let line = "10/8/2026 20:41:00.0000  COMBATANT_INFO,Player-1-0A,0,nil,nil,nil,nil,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,577,[(100,200,1)]";
+    let info = combatant_info(line);
+    assert_eq!(info.stats, None);
+    assert_eq!(info.spec_id, 577);
+    assert_eq!(info.talents().collect::<Vec<_>>(), [(100, 1)]);
+    assert_eq!(info.gear().count(), 0);
 }
