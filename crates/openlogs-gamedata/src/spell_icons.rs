@@ -23,8 +23,13 @@ pub struct SpellIconTable {
 impl SpellIconTable {
     /// Builds the table from wago.tools `SpellMisc` and `ManifestInterfaceData` CSV exports.
     pub fn from_csv(spell_misc: &[u8], manifest: &[u8]) -> Result<Self, SpellIconError> {
-        let icon_files = read_icon_files(manifest)?;
+        Self::from_spell_misc(spell_misc, &read_icon_files(manifest)?)
+    }
 
+    pub(crate) fn from_spell_misc(
+        spell_misc: &[u8],
+        icon_files: &HashMap<u32, String>,
+    ) -> Result<Self, SpellIconError> {
         let mut reader = csv::Reader::from_reader(spell_misc);
         let headers = reader.headers()?.clone();
         let spell_col = column(&headers, "SpellID")?;
@@ -56,7 +61,7 @@ impl SpellIconTable {
 
         let icons = chosen
             .into_iter()
-            .map(|(spell, (_, file_id))| (spell, icon_or_file_id(&icon_files, file_id)))
+            .map(|(spell, (_, file_id))| (spell, icon_or_file_id(icon_files, file_id)))
             .collect();
         Ok(Self { icons })
     }

@@ -26,10 +26,13 @@ fn trees() -> TalentTrees {
         node_x_entry: include_bytes!("fixtures/forever/TraitNodeXTraitNodeEntry.csv"),
         node_entry: include_bytes!("fixtures/forever/TraitNodeEntry.csv"),
         definition: include_bytes!("fixtures/forever/TraitDefinition.csv"),
+        trait_edge: b"",
         talent: include_bytes!("fixtures/forever/Talent.csv"),
         talent_tab: include_bytes!("fixtures/forever/TalentTab.csv"),
         skill_line_x_trait_tree: include_bytes!("fixtures/forever/SkillLineXTraitTree.csv"),
         chr_specialization: include_bytes!("fixtures/forever/ChrSpecialization.csv"),
+        spell_name: b"",
+        spell_misc: b"",
         manifest: include_bytes!("fixtures/forever/ManifestInterfaceData.csv"),
     })
     .unwrap()
@@ -133,6 +136,7 @@ fn a_class_tree_without_three_named_columns_is_an_error() {
 2,102
 3,999
 ",
+        trait_edge: b"",
         talent: b"TabID,SpellRank_0
 182,101
 181,102
@@ -144,6 +148,8 @@ fn a_class_tree_without_three_named_columns_is_an_error() {
         chr_specialization: b"ID,ClassID
 1488,4
 ",
+        spell_name: b"",
+        spell_misc: b"",
         manifest: include_bytes!("fixtures/forever/ManifestInterfaceData.csv"),
     })
     .err()

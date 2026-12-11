@@ -12,10 +12,14 @@ const MANIFEST: &str =
 const SPELL_CLASS_OPTIONS: &str = "ID,SpellID,SpellClassSet\n1,5487,7\n";
 const SPELL_EFFECT: &str = "ID,EffectAura,SpellID\n1,0,5487\n";
 /// The druid tree with one talent in each column: Balance, Feral Combat, Restoration.
-const TRAIT_NODE: &str = "ID,TraitTreeID,PosX\n0,1089,1000\n1,1089,5000\n2,1089,9000\n";
-const NODE_X_ENTRY: &str = "TraitNodeID,TraitNodeEntryID\n0,10\n1,11\n2,12\n";
-const NODE_ENTRY: &str = "ID,TraitDefinitionID\n10,20\n11,21\n12,22\n";
-const DEFINITION: &str = "ID,SpellID\n20,16814\n21,16934\n22,17050\n";
+const TRAIT_NODE: &str = "ID,TraitTreeID,PosX,PosY,Type,TraitSubTreeID\n0,1089,1000,600,0,0\n1,1089,5000,600,0,0\n2,1089,9000,600,0,0\n";
+const NODE_X_ENTRY: &str = "TraitNodeID,TraitNodeEntryID,_Index\n0,10,0\n1,11,0\n2,12,0\n";
+const NODE_ENTRY: &str = "ID,TraitDefinitionID,MaxRanks\n10,20,5\n11,21,5\n12,22,5\n";
+const DEFINITION: &str =
+    "ID,SpellID,OverrideName_lang,OverrideIcon\n20,16814,,0\n21,16934,,0\n22,17050,,0\n";
+const TRAIT_EDGE: &str = "LeftTraitNodeID,RightTraitNodeID\n";
+const SPELL_NAME: &str =
+    "ID,Name_lang\n16814,Starlight Wrath\n16934,Ferocity\n17050,Improved Rejuvenation\n";
 const TALENT: &str = "TabID,SpellRank_0\n283,16814\n281,16934\n282,17050\n";
 const TALENT_TAB: &str = "ID,Name_lang,ClassMask,SpellIconID\n283,Balance,1024,132276\n281,Feral Combat,1024,132276\n282,Restoration,1024,132276\n";
 const SKILL_LINE_X_TRAIT_TREE: &str = "SkillLineID,TraitTreeID\n574,1089\n";
@@ -64,8 +68,6 @@ impl FakeWago {
     }
 }
 
-/// A hotfix page of `last_page` with enUS ItemSparse rows of `(item, push, name)`, escaped the
-/// way the site writes its `data-page` attribute.
 fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
     let data: Vec<serde_json::Value> = rows
         .iter()
@@ -78,6 +80,7 @@ fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
         .collect();
     let page =
         serde_json::json!({ "props": { "hotfixes": { "data": data, "last_page": last_page } } });
+    // The site escapes its `data-page` attribute this way.
     let escaped = page
         .to_string()
         .replace('&', "&amp;")
@@ -104,6 +107,8 @@ impl Fetch for FakeWago {
             Some("TraitNodeXTraitNodeEntry") => NODE_X_ENTRY,
             Some("TraitNodeEntry") => NODE_ENTRY,
             Some("TraitDefinition") => DEFINITION,
+            Some("TraitEdge") => TRAIT_EDGE,
+            Some("SpellName") => SPELL_NAME,
             Some("Talent") => TALENT,
             Some("TalentTab") => TALENT_TAB,
             Some("SkillLineXTraitTree") => SKILL_LINE_X_TRAIT_TREE,
@@ -137,6 +142,9 @@ fn forever_tables_come_from_the_latest_forever_build() {
         ("Feral Combat", "ability_racial_bearform")
     );
     assert_eq!(tables.talent_trees.class_of_spec(1484), Some(11));
+    let druid = tables.talent_layouts.get(11).unwrap();
+    let names: Vec<&str> = druid.trees.iter().map(|tree| tree.name.as_str()).collect();
+    assert_eq!(names, ["Balance", "Feral Combat", "Restoration"]);
     assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
     assert_eq!(tables.gear.enchants.get(1).unwrap().name, "Bark Polish");
     let asked = wago.asked.lock().unwrap();
@@ -144,7 +152,7 @@ fn forever_tables_come_from_the_latest_forever_build() {
         .iter()
         .filter(|url| url.as_str() != WAGO_LATEST_BUILDS_URL)
         .collect();
-    assert_eq!(tables_asked.len(), 17, "asked {asked:?}");
+    assert_eq!(tables_asked.len(), 19, "asked {asked:?}");
     for url in tables_asked {
         assert!(url.ends_with("/csv?build=1.60.1.70959"), "asked {url}");
     }

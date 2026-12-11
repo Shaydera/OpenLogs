@@ -58,7 +58,6 @@ pub struct IndexBuilder {
     last_specs: HashMap<String, KnownSpec>,
     /// Position of each talent list in the index's `talent_sets`.
     talent_set_ids: HashMap<Vec<(u32, u32)>, u32>,
-    /// Position of each raw snapshot line in the index's `snapshot_lines`.
     snapshot_line_ids: HashMap<String, u32>,
     /// Players in one of the [`BEAR_FORMS`] as the log last showed; tracked for Forever only.
     bears: HashSet<String>,

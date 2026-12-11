@@ -159,8 +159,7 @@ pub struct GearSlot<'a> {
     pub gems: &'a str,
 }
 
-/// Contents of each top-level `(…)` group, nested groups kept inside.
-fn groups(text: &str) -> impl Iterator<Item = &str> {
+fn top_level_groups(text: &str) -> impl Iterator<Item = &str> {
     let mut rest = text;
     std::iter::from_fn(move || {
         let open = rest.find('(')?;
@@ -194,7 +193,7 @@ impl<'a> CombatantInfo<'a> {
     }
 
     pub fn talent_picks(&self) -> impl Iterator<Item = TalentPick> + 'a {
-        groups(self.talents).filter_map(|group| {
+        top_level_groups(self.talents).filter_map(|group| {
             let mut values = numbers(group);
             Some(TalentPick {
                 node: values.next()?,
@@ -206,7 +205,7 @@ impl<'a> CombatantInfo<'a> {
 
     /// Every logged slot, empty ones (item 0) left out.
     pub fn gear(&self) -> impl Iterator<Item = GearSlot<'a>> + 'a {
-        groups(self.gear)
+        top_level_groups(self.gear)
             .enumerate()
             .filter_map(|(position, slot)| GearSlot::parse(position as u8, slot))
             .filter(|slot| slot.item_id != 0)
@@ -218,7 +217,7 @@ impl<'a> GearSlot<'a> {
         let mut head = slot.splitn(3, ',');
         let item_id = head.next()?.trim().parse().ok()?;
         let item_level = head.next()?.trim().parse().ok()?;
-        let mut lists = groups(head.next().unwrap_or(""));
+        let mut lists = top_level_groups(head.next().unwrap_or(""));
         let mut enchants = [0; 3];
         for (target, value) in enchants.iter_mut().zip(numbers(lists.next().unwrap_or(""))) {
             *target = value;

@@ -16,8 +16,8 @@ pub(crate) struct KnownSpec {
     pub(crate) line: Option<Arc<str>>,
 }
 
-/// A finished combat pull and the raw `COMBATANT_INFO` lines in force for its players, by GUID;
-/// interned only once the pull is listed.
+// Raw lines rather than snapshot ids: a lead pull merged into its boss pull is never listed and
+// must add no line to the index.
 #[derive(Clone)]
 pub(crate) struct ClosedCombat {
     pub(crate) summary: FightSummary,

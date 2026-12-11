@@ -8,8 +8,10 @@ use crate::fetch::{Fetch, FetchError};
 use crate::hotfixes::{HotfixPage, HotfixPageError, HotfixRow, read_hotfix_page};
 use crate::items::{ItemCsvs, ItemTable, ItemTableError};
 use crate::map_art::{MapArtError, MapArtTable};
+use crate::specs::specs;
 use crate::spell_classes::{SpellClasses, SpellClassesError};
 use crate::spell_icons::{SpellIconError, SpellIconTable};
+use crate::talent_layouts::{RetailTraitCsvs, TalentLayoutError, TalentLayouts};
 use crate::talent_trees::{TalentTreeCsvs, TalentTrees, TalentTreesError};
 
 pub const WAGO_SPELL_MISC_URL: &str = "https://wago.tools/db2/SpellMisc/csv";
@@ -52,6 +54,8 @@ pub enum DownloadError {
     MapArt(#[from] MapArtError),
     #[error("downloaded talent tree data is invalid: {0}")]
     TalentTrees(#[from] TalentTreesError),
+    #[error("downloaded talent layout data is invalid: {0}")]
+    TalentLayouts(#[from] TalentLayoutError),
     #[error("downloaded item data is invalid: {0}")]
     Items(#[from] ItemTableError),
     #[error("downloaded enchant data is invalid: {0}")]
@@ -81,6 +85,14 @@ pub struct SpellTables {
     pub channels: ChannelSpells,
 }
 
+/// The retail tables read from the `SpellMisc` and `ManifestInterfaceData` exports.
+pub struct RetailTables {
+    pub spells: SpellTables,
+    pub gear: GearTables,
+    pub talent_layouts: TalentLayouts,
+    pub boss_portraits: BossPortraitTable,
+}
+
 /// Item and enchant names for the gear players log.
 pub struct GearTables {
     pub items: ItemTable,
@@ -93,13 +105,8 @@ pub struct ForeverTables {
     pub spells: SpellTables,
     pub classes: SpellClasses,
     pub talent_trees: TalentTrees,
+    pub talent_layouts: TalentLayouts,
     pub gear: GearTables,
-}
-
-/// Builds the spell icon and channel tables from the wago.tools exports.
-pub fn download_spell_tables<F: Fetch>(fetch: &F) -> Result<SpellTables, DownloadError> {
-    let manifest = fetch.get(WAGO_MANIFEST_URL)?;
-    spell_tables(fetch, None, &manifest)
 }
 
 /// Builds the class and crowd-control spell table from the wago.tools exports.
@@ -107,20 +114,61 @@ pub fn download_spell_classes<F: Fetch>(fetch: &F) -> Result<SpellClasses, Downl
     spell_classes(fetch, None)
 }
 
-/// Builds the item and enchant tables from the wago.tools exports.
-pub fn download_gear_tables<F: Fetch>(fetch: &F) -> Result<GearTables, DownloadError> {
+/// Builds the retail tables that read the `SpellMisc` and `ManifestInterfaceData` exports,
+/// downloading each of the two once.
+pub fn download_retail_tables<F: Fetch>(fetch: &F) -> Result<RetailTables, DownloadError> {
     let manifest = fetch.get(WAGO_MANIFEST_URL)?;
-    gear_tables(fetch, None, &manifest)
+    let spell_misc = fetch.get(WAGO_SPELL_MISC_URL)?;
+    Ok(RetailTables {
+        spells: spell_tables(&spell_misc, &manifest)?,
+        gear: gear_tables(fetch, None, &manifest)?,
+        talent_layouts: retail_talent_layouts(fetch, &spell_misc, &manifest)?,
+        boss_portraits: boss_portraits(fetch, &manifest)?,
+    })
+}
+
+fn retail_talent_layouts<F: Fetch>(
+    fetch: &F,
+    spell_misc: &[u8],
+    manifest: &[u8],
+) -> Result<TalentLayouts, DownloadError> {
+    let table = |name: &str| db2_table(fetch, name, None);
+    let layouts = TalentLayouts::retail_from_csv(&RetailTraitCsvs {
+        trait_node: &table("TraitNode")?,
+        node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
+        node_entry: &table("TraitNodeEntry")?,
+        definition: &table("TraitDefinition")?,
+        trait_edge: &table("TraitEdge")?,
+        trait_cond: &table("TraitCond")?,
+        node_x_cond: &table("TraitNodeXTraitCond")?,
+        group_x_node: &table("TraitNodeGroupXTraitNode")?,
+        group_x_cond: &table("TraitNodeGroupXTraitCond")?,
+        spec_set_member: &table("SpecSetMember")?,
+        sub_tree: &table("TraitSubTree")?,
+        skill_line_x_trait_tree: &table("SkillLineXTraitTree")?,
+        chr_specialization: &table("ChrSpecialization")?,
+        chr_classes: &table("ChrClasses")?,
+        spell_name: &table("SpellName")?,
+        spell_misc,
+        manifest,
+    })?;
+    if let Some(spec) = specs().iter().find(|spec| layouts.get(spec.id).is_none()) {
+        return Err(TalentLayoutError::NoTree(spec.id).into());
+    }
+    Ok(layouts)
 }
 
 /// Builds the spell tables of the newest Forever build.
 pub fn download_forever_tables<F: Fetch>(fetch: &F) -> Result<ForeverTables, DownloadError> {
     let build = latest_build(fetch, FOREVER_PRODUCT)?;
     let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, Some(&build)))?;
+    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, Some(&build)))?;
+    let (talent_trees, talent_layouts) = talent_tables(fetch, &build, &spell_misc, &manifest)?;
     Ok(ForeverTables {
-        spells: spell_tables(fetch, Some(&build), &manifest)?,
+        spells: spell_tables(&spell_misc, &manifest)?,
         classes: spell_classes(fetch, Some(&build))?,
-        talent_trees: talent_trees(fetch, &build, &manifest)?,
+        talent_trees,
+        talent_layouts,
         gear: gear_tables(fetch, Some(&build), &manifest)?,
         build,
     })
@@ -198,23 +246,31 @@ fn gear_tables<F: Fetch>(
     })
 }
 
-fn talent_trees<F: Fetch>(
+fn talent_tables<F: Fetch>(
     fetch: &F,
     build: &str,
+    spell_misc: &[u8],
     manifest: &[u8],
-) -> Result<TalentTrees, DownloadError> {
+) -> Result<(TalentTrees, TalentLayouts), DownloadError> {
     let table = |name: &str| db2_table(fetch, name, Some(build));
-    Ok(TalentTrees::from_csv(&TalentTreeCsvs {
+    let csvs = TalentTreeCsvs {
         trait_node: &table("TraitNode")?,
         node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
         node_entry: &table("TraitNodeEntry")?,
         definition: &table("TraitDefinition")?,
+        trait_edge: &table("TraitEdge")?,
         talent: &table("Talent")?,
         talent_tab: &table("TalentTab")?,
         skill_line_x_trait_tree: &table("SkillLineXTraitTree")?,
         chr_specialization: &table("ChrSpecialization")?,
+        spell_name: &table("SpellName")?,
+        spell_misc,
         manifest,
-    })?)
+    };
+    Ok((
+        TalentTrees::from_csv(&csvs)?,
+        TalentLayouts::forever_from_csv(&csvs)?,
+    ))
 }
 
 fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String, DownloadError> {
@@ -240,15 +296,10 @@ fn table_url(base: &str, build: Option<&str>) -> String {
     }
 }
 
-fn spell_tables<F: Fetch>(
-    fetch: &F,
-    build: Option<&str>,
-    manifest: &[u8],
-) -> Result<SpellTables, DownloadError> {
-    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, build))?;
+fn spell_tables(spell_misc: &[u8], manifest: &[u8]) -> Result<SpellTables, DownloadError> {
     Ok(SpellTables {
-        icons: SpellIconTable::from_csv(&spell_misc, manifest)?,
-        channels: ChannelSpells::from_csv(&spell_misc)?,
+        icons: SpellIconTable::from_csv(spell_misc, manifest)?,
+        channels: ChannelSpells::from_csv(spell_misc)?,
     })
 }
 
@@ -265,15 +316,16 @@ pub fn download_dungeons<F: Fetch>(fetch: &F) -> Result<DungeonTable, DownloadEr
     Ok(DungeonTable::from_csv(&keys, &encounters)?)
 }
 
-/// Builds the boss portrait table from the wago.tools exports.
-pub fn download_boss_portraits<F: Fetch>(fetch: &F) -> Result<BossPortraitTable, DownloadError> {
+fn boss_portraits<F: Fetch>(
+    fetch: &F,
+    manifest: &[u8],
+) -> Result<BossPortraitTable, DownloadError> {
     let encounters = fetch.get(WAGO_JOURNAL_ENCOUNTER_URL)?;
     let creatures = fetch.get(WAGO_JOURNAL_ENCOUNTER_CREATURE_URL)?;
-    let manifest = fetch.get(WAGO_MANIFEST_URL)?;
     Ok(BossPortraitTable::from_csv(
         &encounters,
         &creatures,
-        &manifest,
+        manifest,
     )?)
 }
 

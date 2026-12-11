@@ -10,12 +10,11 @@ const FIRST_BOSS: &str = "10/8/2026 20:01:00.0000";
 const SECOND_BOSS: &str = "10/8/2026 20:04:00.0000";
 const TRASH_AFTER_FIRST_BOSS: &str = "10/8/2026 20:03:00.0000";
 
-/// The fixture with Faelan's gear replaced in each `COMBATANT_INFO` line logged at the given time.
-fn with_gear(changes: &[(&str, &str)]) -> String {
+fn with_gear(gear_by_time: &[(&str, &str)]) -> String {
     MYTHIC_PLUS
         .lines()
         .map(|line| {
-            let changed = changes
+            let changed = gear_by_time
                 .iter()
                 .find(|(at, _)| line.starts_with(&format!("{at}  COMBATANT_INFO,{FAELAN},")));
             match changed {
