@@ -1,4 +1,4 @@
-import { locale, t } from './i18n';
+import { locale, t, tAround } from './i18n';
 
 const oneDecimal = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const upToOneDecimal = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
@@ -87,6 +87,11 @@ const ordinalKeys = { one: 'ordinal.one', two: 'ordinal.two', few: 'ordinal.few'
 /** A position as an ordinal, e.g. `1st`, `22nd`, `113th`. */
 export function formatOrdinal(n: number): string {
   return t(ordinalKeys[ordinalRules.select(n)], { n: formatInteger(n) });
+}
+
+/** The text around the number of `n`'s ordinal, e.g. `['', 'rd']` for 3. */
+export function ordinalAround(n: number): [string, string] {
+  return tAround(ordinalKeys[ordinalRules.select(n)], 'n');
 }
 
 /** Time since the pull started as `m:ss`; prelude times are negative, e.g. `-0:02`. */
