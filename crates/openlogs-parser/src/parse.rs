@@ -7,6 +7,8 @@ use crate::fields::Fields;
 use crate::tokenize::{split_fields, split_line};
 use crate::{ParseError, Timestamp};
 
+const COMBATANT_GEAR_FIELD: usize = 28;
+
 /// Parses one log line without its line terminator. `fields` is scratch space that callers
 /// reuse across lines to avoid allocations.
 pub fn parse_line<'a>(line: &'a str, fields: &mut Vec<&'a str>) -> Result<LogLine<'a>, ParseError> {
@@ -20,6 +22,20 @@ pub fn parse_line<'a>(line: &'a str, fields: &mut Vec<&'a str>) -> Result<LogLin
 /// [`parse_line`] with its own scratch buffer, for tests and one-off lines.
 pub fn parse(line: &str) -> Result<LogLine<'_>, ParseError> {
     parse_line(line, &mut Vec::new())
+}
+
+/// A `COMBATANT_INFO` line up to the end of its gear field, the last field [`CombatantInfo`]
+/// reads; the whole line when it has no gear field.
+pub fn combatant_info_through_gear(line: &str) -> &str {
+    let Ok((_, body)) = split_line(line) else {
+        return line;
+    };
+    let mut fields = Vec::new();
+    split_fields(body, &mut fields);
+    match fields.get(COMBATANT_GEAR_FIELD) {
+        Some(gear) => &line[..gear.as_ptr() as usize - line.as_ptr() as usize + gear.len()],
+        None => line,
+    }
 }
 
 /// Reads only the timestamp and the event name, for callers that skip most lines.
@@ -93,7 +109,7 @@ fn parse_event<'a>(f: &Fields<'_, 'a>) -> Result<Event<'a>, ParseError> {
             spec_id: f.num(25)?,
             talents: f.str(26).unwrap_or(""),
             stats: combatant_stats(f),
-            gear: f.str(28).unwrap_or(""),
+            gear: f.str(COMBATANT_GEAR_FIELD).unwrap_or(""),
         }),
         name => match parse_combat(f)? {
             Some(event) => Event::Combat(event),

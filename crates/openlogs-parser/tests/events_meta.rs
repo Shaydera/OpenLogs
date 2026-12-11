@@ -1,6 +1,7 @@
 use openlogs_parser::{
     ChallengeModeEnd, ChallengeModeStart, CombatantInfo, CombatantStats, EncounterEnd,
-    EncounterStart, Event, GearSlot, ParseError, TalentPick, Timestamp, parse, parse_header,
+    EncounterStart, Event, GearSlot, ParseError, TalentPick, Timestamp,
+    combatant_info_through_gear, parse, parse_header,
 };
 
 fn event(line: &str) -> Event<'_> {
@@ -351,6 +352,15 @@ fn combatant_info_keeps_the_talent_entry() {
         ]
     );
     assert_eq!(info.talents().collect::<Vec<_>>(), [(100, 1), (101, 2)]);
+}
+
+#[test]
+fn a_combatant_info_line_through_its_gear_reads_the_same_info() {
+    let through_gear = combatant_line(STATS, "[(100,200,1)],(0,0,0,0),[(1001,300,(7001),(),())]");
+    let line = format!("{through_gear},[Player-1-0B,1126,1],57,0,0,0");
+
+    assert_eq!(combatant_info_through_gear(&line), through_gear);
+    assert_eq!(combatant_info(&through_gear), combatant_info(&line));
 }
 
 #[test]

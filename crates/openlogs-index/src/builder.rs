@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use openlogs_parser::{
     AuraAction, ChallengeModeEnd, ChallengeModeStart, CombatEvent, CombatKind, EncounterEnd,
-    EncounterStart, Event, LogLine, Timestamp,
+    EncounterStart, Event, LogLine, Timestamp, combatant_info_through_gear,
 };
 
 use crate::combat::{
@@ -226,8 +226,10 @@ impl IndexBuilder {
                     spec_id: info.spec_id,
                     talent_set: (self.index.flavor == Some(GameFlavor::Forever))
                         .then(|| self.talent_set(info.talents().collect())),
-                    line: GameFlavor::keeps_setup(self.index.flavor)
-                        .then(|| Arc::from(text.trim_end_matches(['\r', '\n']))),
+                    line: GameFlavor::keeps_setup(self.index.flavor).then(|| {
+                        let line = text.trim_end_matches(['\r', '\n']);
+                        Arc::from(combatant_info_through_gear(line))
+                    }),
                 };
                 let bear = self.bears.contains(info.guid);
                 if let Some(fight) = &mut self.open {
