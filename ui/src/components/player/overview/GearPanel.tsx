@@ -1,48 +1,15 @@
 import type { CSSProperties } from 'react';
-import type { DataGame, GearItem, GearSlot } from '../../../api/types';
+import type { DataGame, GearItem } from '../../../api/types';
 import { type EnchantInfo, type ItemInfo, enchantTable, itemTable } from '../../../gameData';
 import { specIcon } from '../../../icons';
 import { formatInteger } from '../../../i18n/format';
 import { t } from '../../../i18n/i18n';
 import { GameIcon } from '../../GameIcon';
+import { type Table, SHEET_SLOTS, itemName, qualityColor } from './gearModel';
 import { useGameTable } from './useGameTable';
-
-/** Character-sheet order; the shirt and the tabard only appear in the footer. */
-const SHEET_SLOTS = [
-  'head',
-  'neck',
-  'shoulder',
-  'back',
-  'chest',
-  'wrist',
-  'hands',
-  'waist',
-  'legs',
-  'feet',
-  'finger1',
-  'finger2',
-  'trinket1',
-  'trinket2',
-  'mainHand',
-  'offHand',
-  'ranged',
-] as const satisfies readonly GearSlot[];
-
-/** The game's item quality IDs, in order. */
-const QUALITIES = ['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary', 'artifact', 'heirloom'];
 
 const ITEM_ICON = 30;
 const GEM_ICON = 14;
-
-type Table<T> = Map<number, T> | null | undefined;
-
-// Blank while the table loads, so the fallback name never flashes before the real one.
-const itemName = (items: Table<ItemInfo>, id: number) => (items === undefined ? '' : (items?.get(id)?.name ?? t('setup.item', { id })));
-
-function qualityColor(info: ItemInfo | undefined): string | undefined {
-  const quality = info ? QUALITIES[info.quality] : undefined;
-  return quality ? `var(--quality-${quality})` : undefined;
-}
 
 export function GearPanel({ gear, game }: { gear: GearItem[]; game: DataGame }) {
   const items = useGameTable(itemTable, game);

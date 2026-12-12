@@ -14,6 +14,7 @@ export interface PlacedNode {
 }
 
 export interface PlacedTree {
+  id: number;
   name: string;
   points: number;
   width: number;
@@ -84,6 +85,7 @@ function placeTree(tree: LayoutTree, picks: PicksByNode, spacing: number, nodeSi
     (from.chosen && to.chosen ? edgesOn : edgesOff).push([from, to]);
   }
   return {
+    id: tree.id,
     name: tree.name,
     points: nodes.reduce((sum, placed) => sum + placed.rank, 0),
     width: Math.max(0, ...nodes.map((placed) => placed.x)) + nodeSize,

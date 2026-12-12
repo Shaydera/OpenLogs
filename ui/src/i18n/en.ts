@@ -1049,6 +1049,7 @@ export const en = {
   'player.death.unused': '{list} unused',
   'player.death.healthstone': 'healthstone',
   'player.death.healthPotion': 'health potion',
+  'setupTable.players': 'Players',
   'setup.statsAtPull': 'Stats at pull start',
   'setup.statsAtKey': 'Logged at the key start',
   'setup.statsBefore': 'Logged before the pull at {time}',

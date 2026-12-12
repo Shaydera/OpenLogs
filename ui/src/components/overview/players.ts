@@ -30,7 +30,7 @@ export function usedAtLabel(ms: number): string {
  * The players by role (tanks, healers, DPS, then "Unknown spec"), alphabetical within a role. A player
  * without `COMBATANT_INFO` has no spec, class or role, so they get the unknown group rather than a guess.
  */
-export function sortedRoster(overview: QuickOverview): PlayerRef[] {
+export function sortedRoster(overview: Pick<QuickOverview, 'players'>): PlayerRef[] {
   return [...overview.players].sort(
     (a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role) || a.name.localeCompare(b.name),
   );
