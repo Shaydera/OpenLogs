@@ -1,4 +1,4 @@
-use openlogs_gamedata::{Role, class, classes, spec, specs};
+use openlogs_gamedata::{PrimaryStat, Role, class, classes, spec, specs};
 
 #[test]
 fn every_spec_belongs_to_a_class_with_a_zamimg_icon() {
@@ -16,4 +16,12 @@ fn every_spec_belongs_to_a_class_with_a_zamimg_icon() {
         assert!(class(spec.class_id).is_some(), "spec {}", spec.id);
         assert!(!spec.icon.is_empty(), "spec {}", spec.id);
     }
+}
+
+#[test]
+fn specs_name_their_primary_stat() {
+    let stat = |id| spec(id).unwrap().primary_stat;
+    assert_eq!(stat(577), PrimaryStat::Agility);
+    assert_eq!(stat(65), PrimaryStat::Intellect);
+    assert_eq!(stat(71), PrimaryStat::Strength);
 }

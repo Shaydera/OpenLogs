@@ -699,7 +699,7 @@ export interface PlayerDetail {
 }
 
 export type Detail =
-  | { kind: 'player'; player: number }
+  | { kind: 'player'; player: number; view?: 'overview' }
   /** `spellName`: pinned once the page loaded, so the breadcrumb keeps it while other pages sit above. */
   | { kind: 'ability'; player: number; spellId: number; pet: string | null; spellName?: string }
   | { kind: 'target'; name: string };
@@ -930,13 +930,30 @@ export interface KickRow {
   count: number;
 }
 
+export interface Interrupt {
+  t: number;
+  source: ReportUnit;
+  spellId: number;
+  target: ReportUnit;
+  interruptedId: number;
+}
+
+export interface Dispel {
+  t: number;
+  source: ReportUnit;
+  spellId: number;
+  target: ReportUnit;
+  removedId: number;
+  stolen: boolean;
+}
+
 export interface InterruptsReport {
   group: Dimension;
   /** Most first; each lists only rows with at least one of its kind. */
   interruptRows: KickRow[];
   dispelRows: KickRow[];
-  interrupts: { t: number; source: ReportUnit; spellId: number; target: ReportUnit; interruptedId: number }[];
-  dispels: { t: number; source: ReportUnit; spellId: number; target: ReportUnit; removedId: number; stolen: boolean }[];
+  interrupts: Interrupt[];
+  dispels: Dispel[];
   /** Friendlies only: casts of spells the raid interrupted at least once, completed without an interrupt. */
   missed: { t: number; source: ReportUnit; spellId: number }[];
   mostInterrupted: { spellId: number; count: number } | null;
@@ -1428,4 +1445,97 @@ export interface BossPin {
 export interface MapArtTable {
   maps: Record<string, MapArtEntry>;
   pins: Record<string, BossPin>;
+}
+
+export interface OverviewAbility extends AbilityRow {
+  /** Pet names merged into the pet row; 0 for other rows. */
+  pets: number;
+}
+
+/** Every row, largest first, summing to `total`. */
+export interface SpellBreakdown<Row> {
+  total: number;
+  rows: Row[];
+}
+
+export type StatKey = 'strength' | 'agility' | 'stamina' | 'intellect' | 'crit' | 'haste' | 'mastery' | 'versatility' | 'avoidance' | 'leech' | 'speed' | 'armor';
+
+export type GearSlot =
+  | 'head'
+  | 'neck'
+  | 'shoulder'
+  | 'shirt'
+  | 'chest'
+  | 'waist'
+  | 'legs'
+  | 'feet'
+  | 'wrist'
+  | 'hands'
+  | 'finger1'
+  | 'finger2'
+  | 'trinket1'
+  | 'trinket2'
+  | 'back'
+  | 'mainHand'
+  | 'offHand'
+  | 'ranged'
+  | 'tabard';
+
+/** `before`: logged ahead of the pull, at the log time `unixMs`. */
+export type SetupSnapshot = { kind: 'pullStart' } | { kind: 'keyStart' } | { kind: 'before'; unixMs: number };
+
+export interface SetupStat {
+  key: StatKey;
+  /** Crit, Haste and Versatility: the three logged values; one value otherwise. */
+  values: number[];
+  primary: boolean;
+}
+
+export interface GearGem {
+  itemId: number;
+  itemLevel: number;
+}
+
+export interface GearItem {
+  slot: GearSlot;
+  itemId: number;
+  itemLevel: number;
+  /** The permanent, temporary and third enchant as logged; 0 for none. */
+  enchantIds: [number, number, number];
+  gems: GearGem[];
+}
+
+export interface TalentPick {
+  node: number;
+  entry: number;
+  rank: number;
+}
+
+export interface Setup {
+  game: DataGame;
+  /** Retail: the spec ID; Forever: the class ID; the key into the talent layouts. */
+  layoutKey: number | null;
+  snapshot: SetupSnapshot;
+  stats: SetupStat[];
+  gear: GearItem[];
+  talents: TalentPick[];
+}
+
+/** `unsupported`: the game logs no setups the app reads. */
+export type SetupState = { kind: 'unsupported' } | { kind: 'missing' } | ({ kind: 'logged' } & Setup);
+
+export interface PlayerOverview {
+  player: PlayerRef;
+  specName: string | null;
+  itemLevel: number | null;
+  maxHp: number | null;
+  setup: SetupState;
+  damage: SpellBreakdown<OverviewAbility>;
+  healing: SpellBreakdown<OverviewAbility>;
+  taken: SpellBreakdown<TakenSpell>;
+  deaths: PlayerDeath[];
+  interrupts: Interrupt[];
+  dispels: Dispel[];
+  roster: PlayerRef[];
+  spells: Record<string, { name: string }>;
 }

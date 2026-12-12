@@ -14,8 +14,61 @@ export interface GameDataManifest {
   bossPortraits: number;
   /** Absent in an export made before map art was exported. */
   mapArt?: number;
+  /** Absent in an export made before the player overview's tables. */
+  items?: number;
+  enchants?: number;
+  talentLayouts?: number;
   /** The spell tables of the Forever build, in `forever/`; absent in an export made before them. */
-  forever?: { build: string; spellIcons: number; channelSpells: number; spellClasses: number; talentTrees?: number };
+  forever?: {
+    build: string;
+    spellIcons: number;
+    channelSpells: number;
+    spellClasses: number;
+    talentTrees?: number;
+    items?: number;
+    enchants?: number;
+    talentLayouts?: number;
+  };
+}
+
+export interface ItemInfo {
+  name: string;
+  quality: number;
+  icon: string | null;
+}
+
+export interface EnchantInfo {
+  name: string;
+  tier: number | null;
+}
+
+export interface LayoutNode {
+  id: number;
+  col: number;
+  row: number;
+  kind: 'single' | 'tiered' | 'choice';
+  entries: { id: number; name: string; icon: string | null; maxRank: number }[];
+}
+
+export interface LayoutTree {
+  id: number;
+  name: string;
+  nodes: LayoutNode[];
+  edges: [number, number][];
+}
+
+/** The side `entry` of a hero choice node that picks hero tree `tree`. */
+export interface HeroChoice {
+  node: number;
+  entry: number;
+  tree: number;
+}
+
+export interface TalentLayout {
+  trees: LayoutTree[];
+  hero: LayoutTree[];
+  /** Absent in an export made before the hero choice was exported. */
+  heroChoices?: HeroChoice[];
 }
 
 /** Spell ID → icon name, as sorted parallel arrays. */
@@ -77,6 +130,72 @@ export async function talentTreesJson(game: DataGame): Promise<string | null> {
   if (game !== 'forever' || !manifest?.forever?.talentTrees) return null;
   return tableText('talent-trees.json', game).catch(() => null);
 }
+
+type SetupTable = 'items' | 'enchants' | 'talentLayouts';
+
+const setupTables = new Map<string, Promise<unknown>>();
+
+/** Loaded on first use and kept. `null` when the export lacks the table; a failed fetch rejects and is tried again on the next call. */
+function setupTable<Raw, T>(table: SetupTable, file: string, game: DataGame, parse: (raw: Raw) => T): Promise<T | null> {
+  const key = `${table}:${game}`;
+  const cached = setupTables.get(key);
+  if (cached) return cached as Promise<T | null>;
+  const request = gameDataManifest()
+    .then((manifest) => ((game === 'forever' ? manifest?.forever?.[table] : manifest?.[table]) ? tableText(file, game) : null))
+    .then((text) => (text === null ? null : parse(JSON.parse(text) as Raw)));
+  setupTables.set(key, request);
+  const forget = () => void setupTables.delete(key);
+  request.then((loaded) => loaded === null && forget(), forget);
+  return request;
+}
+
+const iconAt = (names: string[], index: number): string | null => (index < 0 ? null : (names[index] ?? null));
+
+interface RawItems {
+  ids: number[];
+  names: string[];
+  quality: number[];
+  icons: number[];
+  iconNames: string[];
+}
+
+interface RawEnchants {
+  ids: number[];
+  names: string[];
+  tiers: number[];
+}
+
+type RawTree = Omit<LayoutTree, 'nodes'> & { nodes: (Omit<LayoutNode, 'entries'> & { entries: (Omit<LayoutNode['entries'][number], 'icon'> & { icon: number })[] })[] };
+
+interface RawLayouts {
+  layouts: Record<string, { trees: RawTree[]; hero: RawTree[]; heroChoices?: HeroChoice[] }>;
+  iconNames: string[];
+}
+
+export const itemTable = (game: DataGame): Promise<Map<number, ItemInfo> | null> =>
+  setupTable('items', 'items.json', game, (raw: RawItems) =>
+    new Map(raw.ids.map((id, i) => [id, { name: raw.names[i], quality: raw.quality[i], icon: iconAt(raw.iconNames, raw.icons[i]) }])),
+  );
+
+/** The export stores tier 0 for an enchant without one. */
+export const enchantTable = (game: DataGame): Promise<Map<number, EnchantInfo> | null> =>
+  setupTable('enchants', 'enchants.json', game, (raw: RawEnchants) =>
+    new Map(raw.ids.map((id, i) => [id, { name: raw.names[i], tier: raw.tiers[i] || null }])),
+  );
+
+/** By spec ID (Retail) or class ID (Forever), as `SetupDto.layoutKey`. */
+export const talentLayouts = (game: DataGame): Promise<Record<string, TalentLayout> | null> =>
+  setupTable('talentLayouts', 'talent-layouts.json', game, (raw: RawLayouts) => {
+    const resolve = (trees: RawTree[]): LayoutTree[] =>
+      trees.map((tree) => ({
+        ...tree,
+        nodes: tree.nodes.map((node) => ({
+          ...node,
+          entries: node.entries.map((entry) => ({ ...entry, icon: iconAt(raw.iconNames, entry.icon) })),
+        })),
+      }));
+    return Object.fromEntries(Object.entries(raw.layouts).map(([key, layout]) => [key, { ...layout, trees: resolve(layout.trees), hero: resolve(layout.hero) }]));
+  });
 
 /** Decodes the export's spell IDs, stored as differences to the previous ID. */
 export function decodeSpellIcons(table: { ids: number[]; icons: number[]; names: string[] }): SpellIcons {

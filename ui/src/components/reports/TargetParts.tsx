@@ -2,10 +2,10 @@ import { type ReactNode, useRef, useState } from 'react';
 import type { PlayerRef, TargetShare } from '../../api/types';
 import { cssZoom } from '../../cssZoom';
 import { spellIcon } from '../../icons';
-import { formatCount, formatMillions, formatScaled, formatShare } from '../../i18n/format';
+import { formatAmount, formatCount, formatScaled, formatShare } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { useApp } from '../../store';
-import { GameIcon } from '../GameIcon';
+import { DotsTile, GameIcon } from '../GameIcon';
 import { AbsorbMarks, absorbNote } from './absorbMarks';
 import type { BreakdownRow } from './breakdown';
 import { PlayerName } from './PlayerName';
@@ -187,7 +187,7 @@ export function TargetBreakdown({ caption, amountLabel, nameLabel, rows }: { cap
             </span>
           </span>
           <span role="cell" className={row.amount < 0 ? 'num side-amount side-amount-negative' : 'num side-amount'}>
-            {formatMillions(row.amount)}
+            {formatAmount(row.amount)}
           </span>
           <span role="cell" className="num side-share">
             {row.share === null ? '' : formatShare(row.share * 100)}
@@ -238,7 +238,7 @@ export function PlayerCard({ id, at, player, total, abilities, targets, targetsL
           {abilities.map((row) => (
             <PopupRow
               key={row.key}
-              icon={row.icon ? <GameIcon icon={row.icon} name={row.name} size={18} /> : <span className="ph-ico ph-ico-s" aria-hidden="true">…</span>}
+              icon={row.icon ? <GameIcon icon={row.icon} name={row.name} size={18} /> : <DotsTile size={18} />}
               name={row.name}
               barPct={row.barPct}
               barColor={row.tone === 'support' ? 'var(--class-evoker)' : 'var(--faint)'}

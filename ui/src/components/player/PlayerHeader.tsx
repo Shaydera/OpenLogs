@@ -1,19 +1,26 @@
 import { useRef } from 'react';
-import type { PlayerDetail } from '../../api/types';
+import type { PlayerDetail, PlayerOverview } from '../../api/types';
 import { useFocusRequest } from '../../hooks/useFocusRequest';
 import { classIcon } from '../../icons';
 import { formatAmount, formatInteger } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
-import { useApp } from '../../store';
+import { type PlayerView, useApp } from '../../store';
 import { Facts } from '../detail/Facts';
 import { GameIcon } from '../GameIcon';
 import { classColor } from '../overview/players';
 
-export function PlayerHeader({ detail }: { detail: PlayerDetail }) {
+const VIEWS = [
+  { view: 'overview', label: 'tabs.overview' },
+  { view: 'damage', label: 'tabs.damageDone' },
+  { view: 'healing', label: 'tabs.healing' },
+] as const satisfies readonly { view: PlayerView; label: string }[];
+
+export function PlayerHeader({ detail, view }: { detail: PlayerDetail | PlayerOverview; view: PlayerView }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useFocusRequest('page', () => titleRef.current);
   const closeDetail = useApp((s) => s.closeDetail);
   const openPlayer = useApp((s) => s.openPlayer);
+  const setPlayerView = useApp((s) => s.setPlayerView);
   const back = useApp((s) => s.back);
   // Opened on top of an enemy page: go back to it instead of closing every page.
   const nested = useApp((s) => s.details.length > 1);
@@ -49,9 +56,22 @@ export function PlayerHeader({ detail }: { detail: PlayerDetail }) {
           ]}
         />
       </div>
+      <div className="seg" role="group" aria-label={t('player.view')}>
+        {VIEWS.map((option) => (
+          <button
+            key={option.view}
+            type="button"
+            className={option.view === view ? 'on' : undefined}
+            aria-pressed={option.view === view}
+            onClick={() => void setPlayerView(option.view)}
+          >
+            {t(option.label)}
+          </button>
+        ))}
+      </div>
       <label className="dhead-switch">
         {t('player.switch')}
-        <select className="dhead-select" value={player.actorId} onChange={(event) => void openPlayer(Number(event.target.value))}>
+        <select className="dhead-select" value={player.actorId} onChange={(event) => void (view === 'overview' ? openPlayer(Number(event.target.value), 'overview') : openPlayer(Number(event.target.value)))}>
           {/* Players without a spec are only named on the page; the page's own player always stays selectable. */}
           {detail.roster
             .filter((entry) => entry.specId !== null || entry.actorId === player.actorId)

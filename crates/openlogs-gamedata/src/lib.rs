@@ -54,11 +54,11 @@ pub use http_fetch::HttpFetch;
 pub use icon_name::is_valid_icon_name;
 pub use items::{ItemCsvs, ItemRow, ItemTable, ItemTableError};
 pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
-pub use specs::{ClassInfo, Role, SpecInfo, class, classes, spec, specs};
+pub use specs::{ClassInfo, PrimaryStat, Role, SpecInfo, class, classes, spec, specs};
 pub use spell_classes::{SpellClasses, SpellClassesError};
 pub use spell_icons::{SpellIconError, SpellIconTable};
 pub use talent_layouts::{
-    LayoutEntry, LayoutNode, LayoutTree, NodeKind, RetailTraitCsvs, TalentLayout,
+    HeroChoice, LayoutEntry, LayoutNode, LayoutTree, NodeKind, RetailTraitCsvs, TalentLayout,
     TalentLayoutError, TalentLayouts,
 };
 pub use talent_trees::{

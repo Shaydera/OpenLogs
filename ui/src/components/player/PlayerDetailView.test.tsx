@@ -10,15 +10,25 @@ vi.mock('../../api/client', () => ({ api: {} }));
 const openPlayer = vi.fn(async () => {});
 const closeDetail = vi.fn(async () => {});
 const openDeathRecap = vi.fn(async () => {});
+const setPlayerView = vi.fn(async () => {});
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), attribution: 'reattributed', openPlayer, closeDetail, openDeathRecap });
+  useApp.setState({ ...initialState(), attribution: 'reattributed', openPlayer, closeDetail, openDeathRecap, setPlayerView });
+  setPlayerView.mockClear();
   openPlayer.mockClear();
   closeDetail.mockClear();
   openDeathRecap.mockClear();
 });
 
 describe('PlayerDetailView', () => {
+  it('marks the shown metric and switches the player view', async () => {
+    render(<PlayerDetailView detail={playerDetailFixture} />);
+    const group = screen.getByRole('group', { name: 'Player view' });
+    expect(within(group).getByRole('button', { name: 'Damage Done' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(within(group).getByRole('button', { name: 'Overview' }));
+    expect(setPlayerView).toHaveBeenCalledWith('overview');
+  });
+
   it('switches to another player and closes the page', async () => {
     render(<PlayerDetailView detail={playerDetailFixture} />);
     expect(screen.getByRole('heading', { level: 1, name: 'Faelan' })).toBeInTheDocument();

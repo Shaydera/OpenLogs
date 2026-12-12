@@ -1,6 +1,6 @@
-import type { PlayerDeath, PlayerDetail, PlayerRef, SpellAmount } from '../../api/types';
+import type { PlayerDeath, PlayerDetail, PlayerRef } from '../../api/types';
 import { spellIcon } from '../../icons';
-import { formatCount, formatEventTime, formatMillions } from '../../i18n/format';
+import { formatCount, formatEventTime } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { useApp } from '../../store';
 import { GameIcon } from '../GameIcon';
@@ -9,42 +9,10 @@ import { hitIcon, hitName, reportSpellName, rosterIndex, sourceLabel } from '../
 import { TargetBreakdown, targetRows } from '../reports/TargetParts';
 import { targetColors } from '../reports/targetGroups';
 import { deathSummary } from './deathSummary';
+import { SpellList, takenLine } from './SpellList';
 
 /** How many targets the Targets panel lists before "Other". */
 const PANEL_TARGETS = 8;
-
-/** Spell rows; `environmental` marks world damage, which shares spell 0 with melee. */
-type SpellRow = SpellAmount & { environmental?: boolean };
-
-/** Icon, name over a bar, the amount in millions. */
-function SpellList({ rows, detail, label, empty }: { rows: SpellRow[]; detail: PlayerDetail; label: string; empty: string }) {
-  if (rows.length === 0) return <p className="muted pad">{empty}</p>;
-  const largest = Math.max(1, ...rows.map((r) => r.amount));
-  return (
-    <div role="table" aria-label={label}>
-      {rows.map((row) => {
-        const hit = { spellId: row.spellId, environmental: row.environmental ?? false };
-        const name = hitName(hit, (id) => reportSpellName(detail.spells, id));
-        return (
-          <div key={`${row.spellId}-${hit.environmental}`} className="lst-row" role="row">
-            <span role="cell">
-              <GameIcon name={name} icon={hitIcon(hit)} size={18} />
-            </span>
-            <span role="cell" className="lst-name">
-              <span>{name}</span>
-              <span className="bar bar-sm" aria-hidden="true">
-                <span className="lst-fill-taken" style={{ width: `${(row.amount / largest) * 100}%` }} />
-              </span>
-            </span>
-            <span role="cell" className="num lst-amount">
-              {formatMillions(row.amount)}
-            </span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
 
 export function PlayerSidePanels({ detail, targets = true }: { detail: PlayerDetail; targets?: boolean }) {
   const roster = rosterIndex(detail.roster);
@@ -86,7 +54,12 @@ export function PlayerSidePanels({ detail, targets = true }: { detail: PlayerDet
             <div className="panel-sub">{t('player.takenHint', { name })}</div>
           </div>
         </div>
-        <SpellList rows={detail.takenBySpell} detail={detail} label={t('player.damageTaken')} empty={t('player.noTaken')} />
+        <SpellList
+          lines={detail.takenBySpell.map(takenLine(detail.spells))}
+          label={t('player.damageTaken')}
+          empty={t('player.noTaken')}
+          fillClass="lst-fill-taken"
+        />
       </section>
       <section className="panel pp-narrow" aria-labelledby="player-deaths-title">
         <div className="panel-head panel-head-tight">

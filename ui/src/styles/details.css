@@ -622,6 +622,441 @@
 .pdeath-res {
   color: var(--kill-text);
 }
+.lst-row.lst-row-share {
+  grid-template-columns: 22px 1fr 76px 64px;
+}
+.lst-share {
+  text-align: right;
+  color: var(--muted);
+}
+.lst-row-rest .lst-name {
+  color: var(--muted);
+}
+
+.po-note {
+  margin: 0;
+  font-size: 13px;
+}
+.po-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.po-stats-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.po-stats-title {
+  margin: 0;
+}
+.po-stats-hint {
+  font-size: 12px;
+  color: var(--faint);
+}
+.po-stats-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 160px);
+  width: fit-content;
+  max-width: 100%;
+  margin: 0;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.po-stat {
+  padding: 9px 12px;
+  min-width: 0;
+}
+.po-stat + .po-stat {
+  border-left: 1px solid var(--line-soft);
+}
+.po-stat dt {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.po-stat dd {
+  margin: 3px 0 0;
+  font-size: 18px;
+  white-space: nowrap;
+}
+.po-stat dd.po-stat-zero {
+  color: var(--faint);
+}
+.po-setup {
+  display: grid;
+  grid-template-columns: 560px minmax(0, 1fr);
+  gap: 18px;
+  align-items: stretch;
+}
+.po-gear {
+  display: flex;
+  flex-direction: column;
+}
+.po-gear-row {
+  display: grid;
+  grid-template-columns: 74px 30px minmax(0, 1fr) auto 42px;
+  gap: 9px;
+  align-items: center;
+  min-height: 37px;
+  padding: 2px 14px;
+  border-top: 1px solid var(--line-soft);
+}
+.po-gear-slot {
+  font-size: 12px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.po-item-icon > .ico,
+.po-item-icon > .ph-ico {
+  box-shadow: 0 0 0 1px var(--quality, var(--icon-ring));
+}
+.ph-ico.po-item-blank {
+  width: 30px;
+  height: 30px;
+}
+.po-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+/* Rows keep their height while the item and enchant tables load and the names are still blank. */
+.po-item-name,
+.po-enchant,
+.po-gear-foot {
+  min-height: 1lh;
+}
+.po-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--quality, var(--text));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.po-enchant {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--quality-uncommon);
+}
+.po-enchant-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.po-enchant-unknown {
+  color: var(--muted);
+}
+.po-tier {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.po-gems {
+  display: flex;
+  gap: 4px;
+}
+.po-gem {
+  display: flex;
+}
+.ph-ico.po-gem-blank {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+}
+.po-ilvl {
+  text-align: right;
+  font-size: 13px;
+}
+.po-gear-foot {
+  margin: auto 0 0;
+  padding: 9px 14px 12px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 12px;
+  color: var(--faint);
+}
+.po-talents {
+  --octagon: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.po-talents-split {
+  font-size: 15px;
+}
+.po-talents-head .panel-hint {
+  margin-right: auto;
+}
+.po-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.po-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.po-legend-mark {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel-raised);
+}
+.po-legend-mark.po-legend-on {
+  border-color: var(--po-class);
+  background: color-mix(in srgb, var(--po-class) 30%, var(--panel));
+}
+.po-legend-mark.po-legend-choice {
+  border: 0;
+  border-radius: 0;
+  background: var(--po-class);
+  clip-path: var(--octagon);
+}
+/* Each tree shrinks with its width as flex basis, so the row keeps its proportions in a narrow panel. */
+.po-trees {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 52px;
+  padding: 8px 16px 18px;
+}
+.po-talents-forever .po-trees {
+  gap: 40px;
+}
+.po-tree {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.po-talents-forever .po-tree {
+  padding: 12px 8px 16px;
+  background: var(--panel-raised);
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+}
+.po-tree-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+.po-talents-forever .po-tree-head {
+  justify-content: space-between;
+}
+.po-tree-name {
+  margin: 0;
+  font: 600 17px var(--font-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.po-tree-points {
+  font-size: 13px;
+  color: var(--muted);
+}
+.po-tree-grid {
+  position: relative;
+  width: 100%;
+}
+.po-tree-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.po-edge {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2;
+}
+.po-edge.po-edge-on {
+  stroke: color-mix(in srgb, var(--po-class) 70%, var(--panel));
+  stroke-width: 2.5;
+}
+.po-arrow {
+  fill: none;
+  stroke: var(--quality-artifact);
+  stroke-width: 2.5;
+}
+.po-arrow-head {
+  fill: var(--quality-artifact);
+}
+.po-node {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--line);
+  cursor: pointer;
+}
+.po-node-face {
+  position: absolute;
+  inset: 2px;
+  display: flex;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--panel-raised);
+}
+.po-node-face > .ico,
+.po-node-face > .ph-ico {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.po-node:not(.po-node-on) .po-node-face > * {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+.po-node.po-node-on {
+  background: var(--po-class);
+}
+.po-node.po-node-choice,
+.po-node.po-node-choice .po-node-face {
+  border-radius: 0;
+  clip-path: var(--octagon);
+}
+.po-talents-forever .po-node {
+  border-radius: 6px;
+}
+.po-talents-forever .po-node-face {
+  border-radius: 4px;
+}
+.po-talents-forever .po-node.po-node-on {
+  background: var(--quality-uncommon);
+}
+.po-talents-forever .po-node.po-node-full {
+  background: var(--quality-artifact);
+}
+.po-node.po-node-open {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.po-node-rank {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--faint);
+  background: var(--panel);
+}
+.po-node-on .po-node-rank {
+  border-color: var(--po-class);
+  color: var(--text);
+}
+.po-talents-forever .po-node-on .po-node-rank {
+  border-color: var(--quality-uncommon);
+  color: var(--quality-uncommon);
+}
+.po-talents-forever .po-node-full .po-node-rank {
+  border-color: var(--quality-artifact);
+  color: var(--quality-artifact);
+}
+.po-talent-tip {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: max-content;
+  max-width: 240px;
+  margin-top: -4px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--panel-raised);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+.po-talent-tip-name {
+  font-weight: 600;
+}
+.po-talent-tip-sub {
+  color: var(--muted);
+}
+.po-talent-tip-on {
+  color: var(--quality-uncommon);
+}
+.po-talents-unknown {
+  margin: auto 14px 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.po-talents-unknown-title {
+  margin: 0 0 6px;
+}
+.po-talents-unknown-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.po-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.po-event {
+  display: grid;
+  grid-template-columns: 56px 22px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-top: 1px solid var(--line-soft);
+  font-size: 13px;
+}
+.po-event-time {
+  color: var(--muted);
+}
+.po-event-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.po-event-name {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.po-event-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
 
 .ah-base {
   position: absolute;

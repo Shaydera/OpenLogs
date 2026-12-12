@@ -25,7 +25,7 @@ export function PlayerDetailView({ detail }: { detail: PlayerDetail }) {
       : undefined;
   return (
     <div className="player-page">
-      <PlayerHeader detail={detail} />
+      <PlayerHeader detail={detail} view={detail.metric === 'healing' ? 'healing' : 'damage'} />
       <PageFilter dimensions={['target', 'ability']} onOpenAbility={openSelectedAbility} />
       <PlayerKpis detail={detail} />
       <PlayerSectionNav healing={detail.metric === 'healing'} hidden={[...(abilities ? [] : ['p-abilities']), ...(targets ? [] : ['p-targets'])]} />

@@ -114,12 +114,21 @@ pub struct LayoutTree {
     pub edges: Vec<(u32, u32)>,
 }
 
-/// Retail: the class and the spec tree, and every hero tree the spec can pick. Forever: the
-/// class's three classic trees, no hero trees.
+/// The side of a spec's hero choice node that picks hero tree `tree`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeroChoice {
+    pub node: u32,
+    pub entry: u32,
+    pub tree: u32,
+}
+
+/// Retail: the class and the spec tree, and every hero tree the spec can pick with the choice
+/// node sides that pick them. Forever: the class's three classic trees, no hero trees.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TalentLayout {
     pub trees: Vec<LayoutTree>,
     pub hero: Vec<LayoutTree>,
+    pub hero_choices: Vec<HeroChoice>,
 }
 
 /// Talent tree layouts by retail spec ID or by Forever class ID.
@@ -189,7 +198,7 @@ impl TalentLayouts {
             |node| class_trees.contains(&node.tree),
         )?;
         let visibility = SpecVisibility::read(csvs)?;
-        let hero_choices = hero_choices(csvs)?;
+        let hero_choice_rows = hero_choice_rows(csvs)?;
 
         let mut spec_trees: BTreeMap<u32, u32> = BTreeMap::new();
         for node in &named.nodes {
@@ -217,11 +226,13 @@ impl TalentLayouts {
             let class_name = class_names.get(&class).ok_or_else(unknown)?;
             let spec_name = spec_names.get(&spec).ok_or_else(unknown)?;
 
-            let offered: BTreeSet<u32> = hero_choices
+            let mut hero_choices: Vec<HeroChoice> = hero_choice_rows
                 .iter()
-                .filter(|choice| choice.tree == tree && visibility.visible(choice.node, spec))
-                .map(|choice| choice.sub_tree)
+                .filter(|row| row.trait_tree == tree && visibility.visible(row.choice.node, spec))
+                .map(|row| row.choice)
                 .collect();
+            hero_choices.sort_by_key(|choice| (choice.node, choice.entry));
+            let offered: BTreeSet<u32> = hero_choices.iter().map(|choice| choice.tree).collect();
             let mut main = Vec::new();
             let mut hero: BTreeMap<u32, Vec<&TraitNode>> = BTreeMap::new();
             let visible = named
@@ -257,7 +268,14 @@ impl TalentLayouts {
                     named.tree(sub_tree, name, &nodes)
                 })
                 .collect::<Result<_, _>>()?;
-            layouts.insert(spec, TalentLayout { trees, hero });
+            layouts.insert(
+                spec,
+                TalentLayout {
+                    trees,
+                    hero,
+                    hero_choices,
+                },
+            );
         }
         Ok(Self { layouts })
     }
@@ -306,6 +324,7 @@ impl TalentLayouts {
                 TalentLayout {
                     trees,
                     hero: Vec::new(),
+                    hero_choices: Vec::new(),
                 },
             );
         }
@@ -332,7 +351,19 @@ impl TalentLayouts {
         for (key, layout) in &self.layouts {
             let trees = trees_json(&layout.trees, &mut icon_names);
             let hero = trees_json(&layout.hero, &mut icon_names);
-            let layout = serde_json::json!({ "trees": trees, "hero": hero });
+            let hero_choices: Vec<serde_json::Value> = layout
+                .hero_choices
+                .iter()
+                .map(|choice| {
+                    serde_json::json!({
+                        "node": choice.node,
+                        "entry": choice.entry,
+                        "tree": choice.tree,
+                    })
+                })
+                .collect();
+            let layout =
+                serde_json::json!({ "trees": trees, "hero": hero, "heroChoices": hero_choices });
             layouts.insert(key.to_string(), layout);
         }
         serde_json::json!({ "layouts": layouts, "iconNames": icon_names.into_names() }).to_string()
@@ -622,13 +653,12 @@ impl SpecVisibility {
     }
 }
 
-struct HeroChoice {
-    node: u32,
-    tree: u32,
-    sub_tree: u32,
+struct HeroChoiceRow {
+    trait_tree: u32,
+    choice: HeroChoice,
 }
 
-fn hero_choices(csvs: &RetailTraitCsvs<'_>) -> Result<Vec<HeroChoice>, TalentLayoutError> {
+fn hero_choice_rows(csvs: &RetailTraitCsvs<'_>) -> Result<Vec<HeroChoiceRow>, TalentLayoutError> {
     let entry_sub_trees: HashMap<u32, u32> = numbers(csvs.node_entry, ["ID", "TraitSubTreeID"])?
         .into_iter()
         .filter(|&[_, sub_tree]| sub_tree != 0)
@@ -642,10 +672,13 @@ fn hero_choices(csvs: &RetailTraitCsvs<'_>) -> Result<Vec<HeroChoice>, TalentLay
         numbers(csvs.node_x_entry, ["TraitNodeID", "TraitNodeEntryID"])?
             .into_iter()
             .filter_map(|[node, entry]| {
-                Some(HeroChoice {
-                    node,
-                    tree: *node_trees.get(&node)?,
-                    sub_tree: *entry_sub_trees.get(&entry)?,
+                Some(HeroChoiceRow {
+                    trait_tree: *node_trees.get(&node)?,
+                    choice: HeroChoice {
+                        node,
+                        entry,
+                        tree: *entry_sub_trees.get(&entry)?,
+                    },
                 })
             })
             .collect(),

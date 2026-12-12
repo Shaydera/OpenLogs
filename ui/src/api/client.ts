@@ -28,6 +28,7 @@ import type {
   MeterData,
   Metric,
   PlayerDetail,
+  PlayerOverview,
   PullComparison,
   QuickOverview,
   SetCommand,
@@ -360,6 +361,8 @@ export function createClient({ engine: getEngine, dungeons, channelSpells, spell
     damageTakenReport: pull<DamageTakenReport>('damage_taken_report'),
     playerDetail: (logId: string, fightIndex: number, player: number, metric: Metric, filter: ReportFilter, scope: Scope) =>
       report<PlayerDetail>(logId, [fightIndex], 'player_detail', { fightIndex, player, metric, filter, scope }),
+    playerOverview: (logId: string, fightIndex: number, player: number, filter: ReportFilter) =>
+      report<PlayerOverview>(logId, [fightIndex], 'player_overview', { fightIndex, player, filter }),
     abilityDetail: (logId: string, fightIndex: number, player: number, spell: number, pet: string | null, metric: Metric, filter: ReportFilter, scope: Scope) =>
       report<AbilityDetail>(logId, [fightIndex], 'ability_detail', { fightIndex, player, spell, pet, metric, filter, scope }),
     targetDetail: (logId: string, fightIndex: number, name: string, filter: ReportFilter, scope: Scope) =>

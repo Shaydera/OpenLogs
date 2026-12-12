@@ -54,7 +54,8 @@ function resultLabel(row: FightRow): string {
 function detailLevels(details: Detail[], overview: QuickOverview | null, report: ReportData | null): Level[] {
   const roster = overview ? playerIndex(overview) : new Map<number, PlayerRef>();
   const playerName = (id: number) => {
-    const loaded = report?.tab === 'player' && report.data.player.actorId === id ? report.data.player.name : null;
+    const loadedPlayer = report?.tab === 'player' || report?.tab === 'playerOverview' ? report.data.player : null;
+    const loaded = loadedPlayer?.actorId === id ? loadedPlayer.name : null;
     const name = roster.get(id)?.name ?? loaded;
     return name === null ? t('report.unknownPlayer') : name;
   };
