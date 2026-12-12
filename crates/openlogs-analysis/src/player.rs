@@ -169,6 +169,25 @@ pub struct PlayerDetail {
     pub mana: Vec<Option<f32>>,
 }
 
+/// One metric's total and merged ability rows, as the player page shows them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerAbilities {
+    pub total: u64,
+    pub abilities: Vec<PlayerAbility>,
+}
+
+/// The player page's ability rows, damage taken and deaths without its series, casts, buffs and
+/// other Aug mode; the rows carry no cast counts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerOverview {
+    pub player: ActorId,
+    pub damage: PlayerAbilities,
+    pub healing: PlayerAbilities,
+    /// Damage taken by spell, largest first: (spell, world damage, amount).
+    pub taken_by_spell: Vec<(SpellId, bool, u64)>,
+    pub deaths: Vec<PlayerDeath>,
+}
+
 struct Standing {
     total: u64,
     per_second: f64,
@@ -885,17 +904,11 @@ pub fn player_detail(
         },
         &page,
     );
-    let received: Vec<&SupportShare> = current
-        .support
-        .iter()
-        // The Evoker's own buff share is not support received.
-        .filter(|s| s.player == player && s.evoker != player)
-        .collect();
     let support_received_from = match current.received_from.clone() {
         Some(from) => from,
         None if page.selects_all() => {
             let mut by_evoker: HashMap<ActorId, u64> = HashMap::new();
-            for share in &received {
+            for share in own_support(&current, player) {
                 *by_evoker.entry(share.evoker).or_default() += share.amount;
             }
             sorted_by_amount(by_evoker)
@@ -905,83 +918,25 @@ pub fn player_detail(
         None => Vec::new(),
     };
     let support_received = support_received_from.iter().map(|(_, amount)| amount).sum();
-    let buffs: HashSet<SpellId> = received.iter().map(|s| s.buff).collect();
 
     // Presses by spell name: procs and follow-up casts of multi-ID spells do not count.
     let not_pressed = non_press_casts(fight, curated, player);
     let mut casts: HashMap<SpellKey<'_>, u32> = HashMap::new();
-    let mut healing_received = 0;
-    // World damage and melee are both spell 0; the flag keeps them apart.
-    let mut taken: HashMap<(SpellId, bool), u64> = HashMap::new();
     for (i, event) in fight
         .events
         .iter()
         .enumerate()
         .filter(|(_, e)| filter.contains(e.t))
     {
-        match event.kind {
-            EventKind::CastSuccess if event.source == player => {
-                if not_pressed.contains(&i) {
-                    continue;
-                }
-                *casts.entry(spell_key(fight, event.spell)).or_default() += 1;
-            }
-            _ if event.target == player => {
-                if let Some(amount) = received_healing(event, player) {
-                    healing_received += amount;
-                } else if let Some((amount, _)) = damage_taken_amount(fight, i) {
-                    let environmental = matches!(event.kind, EventKind::Damage(d) if d.via == DamageVia::Environmental);
-                    *taken.entry((event.spell, environmental)).or_default() += amount;
-                }
-            }
-            _ => {}
+        if matches!(event.kind, EventKind::CastSuccess)
+            && event.source == player
+            && !not_pressed.contains(&i)
+        {
+            *casts.entry(spell_key(fight, event.spell)).or_default() += 1;
         }
     }
 
-    let support_from = |row: &AbilityRow| -> Vec<BuffShare> {
-        let ability = match row.kind {
-            RowKind::Own | RowKind::Pet => Some(BuffedAbility {
-                spell: row.spell,
-                actor: row.actor,
-            }),
-            RowKind::Unmatched => None,
-            RowKind::SupportGiven => return Vec::new(),
-        };
-        if row.support == 0 {
-            return Vec::new();
-        }
-        shares_by_buff(
-            current
-                .support
-                .iter()
-                .filter(|s| s.player == player && s.ability == ability),
-        )
-    };
-    let rows: Vec<PlayerAbility> = current
-        .abilities
-        .iter()
-        .map(|&row| PlayerAbility {
-            row,
-            casts: if row.kind == RowKind::Own {
-                casts.get(&spell_key(fight, row.spell)).copied()
-            } else {
-                None
-            },
-            aug: matches!(row.kind, RowKind::Own | RowKind::Pet) && buffs.contains(&row.spell),
-            pets: 0,
-            support_from: support_from(&row),
-            targets: current
-                .ability_targets
-                .iter()
-                .find(|t| t.spell == row.spell && t.actor == row.actor && t.kind == row.kind)
-                .map_or_else(Vec::new, |t| t.targets.clone()),
-            recipients: if row.kind == RowKind::SupportGiven {
-                recipients(fight, &current.support, player, row.spell)
-            } else {
-                Vec::new()
-            },
-        })
-        .collect();
+    let rows = ability_rows(fight, player, &current, &casts);
     // The pet row's parts (rows arrive largest first), shown when the row is expanded.
     let pet_abilities: Vec<PlayerAbility> = rows
         .iter()
@@ -989,15 +944,9 @@ pub fn player_detail(
         .cloned()
         .collect();
     let abilities = merged_abilities(fight, player, rows);
+    let incoming = incoming(fight, player, filter);
 
-    let taken_by_spell: Vec<(SpellId, bool, u64)> = sorted_by_amount(taken)
-        .into_iter()
-        .map(|((spell, environmental), amount)| (spell, environmental, amount))
-        .collect();
-    let all_deaths: Vec<Death> = deaths(fight)
-        .into_iter()
-        .filter(|d| d.player == player)
-        .collect();
+    let all_deaths = own_deaths(fight, player);
     let pull_end = fight.duration_ms.min(i32::MAX as u64) as i32;
     let dead = all_deaths
         .iter()
@@ -1014,15 +963,7 @@ pub fn player_detail(
         .find(|d| d.t < start_ms && d.dead_until.is_none_or(|r| r > start_ms))
         .map(|d| d.t);
     let all_consumables = consumable_uses(fight, curated);
-    let defensives = defensive_uses(fight, curated);
-    let deaths = all_deaths
-        .iter()
-        .filter(|d| filter.contains(d.t))
-        .map(|death| PlayerDeath {
-            context: death_context(fight, curated, death, &all_consumables, &defensives),
-            death: death.clone(),
-        })
-        .collect();
+    let deaths = deaths_with_context(fight, curated, &all_consumables, &all_deaths, filter);
     let consumables = all_consumables
         .iter()
         .filter(|u| u.player == player && u.t < end_ms && (u.t >= start_ms || start_ms == 0))
@@ -1041,12 +982,12 @@ pub fn player_detail(
         ranked_players: current.ranked,
         support_received,
         support_received_from,
-        healing_received,
+        healing_received: incoming.healing,
         deaths,
         consumables,
         abilities,
         pet_abilities,
-        taken_by_spell,
+        taken_by_spell: incoming.taken_by_spell,
         series_step_ms: SERIES_STEP_MS,
         series: series(
             fight,
@@ -1072,4 +1013,160 @@ pub fn player_detail(
         color_groups: current.color_groups,
         mana: power_series(fight, player, 0, start_ms, end_ms, SERIES_STEP_MS),
     })
+}
+
+/// The parts of [`player_detail`] the player overview shows, with no target or ability selection.
+pub fn player_overview(
+    fight: &Fight,
+    curated: &Curated,
+    player: ActorId,
+    filter: &ReportFilter,
+) -> Option<PlayerOverview> {
+    if !is_player(fight, player) {
+        return None;
+    }
+    let whole = Scope::default();
+    let no_casts = HashMap::new();
+    let abilities = |metric| {
+        let current = standing(fight, player, metric, filter, &whole);
+        PlayerAbilities {
+            total: current.total,
+            abilities: merged_abilities(
+                fight,
+                player,
+                ability_rows(fight, player, &current, &no_casts),
+            ),
+        }
+    };
+    let consumables = consumable_uses(fight, curated);
+    Some(PlayerOverview {
+        player,
+        damage: abilities(Metric::Damage),
+        healing: abilities(Metric::Healing),
+        taken_by_spell: incoming(fight, player, filter).taken_by_spell,
+        deaths: deaths_with_context(
+            fight,
+            curated,
+            &consumables,
+            &own_deaths(fight, player),
+            filter,
+        ),
+    })
+}
+
+fn own_support(current: &Standing, player: ActorId) -> impl Iterator<Item = &SupportShare> {
+    current
+        .support
+        .iter()
+        // The Evoker's own buff share is not support received.
+        .filter(move |s| s.player == player && s.evoker != player)
+}
+
+fn ability_rows(
+    fight: &Fight,
+    player: ActorId,
+    current: &Standing,
+    casts: &HashMap<SpellKey<'_>, u32>,
+) -> Vec<PlayerAbility> {
+    let buffs: HashSet<SpellId> = own_support(current, player).map(|s| s.buff).collect();
+    let support_from = |row: &AbilityRow| -> Vec<BuffShare> {
+        let ability = match row.kind {
+            RowKind::Own | RowKind::Pet => Some(BuffedAbility {
+                spell: row.spell,
+                actor: row.actor,
+            }),
+            RowKind::Unmatched => None,
+            RowKind::SupportGiven => return Vec::new(),
+        };
+        if row.support == 0 {
+            return Vec::new();
+        }
+        shares_by_buff(
+            current
+                .support
+                .iter()
+                .filter(|s| s.player == player && s.ability == ability),
+        )
+    };
+    current
+        .abilities
+        .iter()
+        .map(|&row| PlayerAbility {
+            row,
+            casts: if row.kind == RowKind::Own {
+                casts.get(&spell_key(fight, row.spell)).copied()
+            } else {
+                None
+            },
+            aug: matches!(row.kind, RowKind::Own | RowKind::Pet) && buffs.contains(&row.spell),
+            pets: 0,
+            support_from: support_from(&row),
+            targets: current
+                .ability_targets
+                .iter()
+                .find(|t| t.spell == row.spell && t.actor == row.actor && t.kind == row.kind)
+                .map_or_else(Vec::new, |t| t.targets.clone()),
+            recipients: if row.kind == RowKind::SupportGiven {
+                recipients(fight, &current.support, player, row.spell)
+            } else {
+                Vec::new()
+            },
+        })
+        .collect()
+}
+
+struct Incoming {
+    healing: u64,
+    taken_by_spell: Vec<(SpellId, bool, u64)>,
+}
+
+fn incoming(fight: &Fight, player: ActorId, filter: &ReportFilter) -> Incoming {
+    let mut healing = 0;
+    // World damage and melee are both spell 0; the flag keeps them apart.
+    let mut taken: HashMap<(SpellId, bool), u64> = HashMap::new();
+    for (i, event) in fight
+        .events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.target == player && filter.contains(e.t))
+    {
+        if let Some(amount) = received_healing(event, player) {
+            healing += amount;
+        } else if let Some((amount, _)) = damage_taken_amount(fight, i) {
+            let environmental =
+                matches!(event.kind, EventKind::Damage(d) if d.via == DamageVia::Environmental);
+            *taken.entry((event.spell, environmental)).or_default() += amount;
+        }
+    }
+    Incoming {
+        healing,
+        taken_by_spell: sorted_by_amount(taken)
+            .into_iter()
+            .map(|((spell, environmental), amount)| (spell, environmental, amount))
+            .collect(),
+    }
+}
+
+fn own_deaths(fight: &Fight, player: ActorId) -> Vec<Death> {
+    deaths(fight)
+        .into_iter()
+        .filter(|d| d.player == player)
+        .collect()
+}
+
+fn deaths_with_context(
+    fight: &Fight,
+    curated: &Curated,
+    consumables: &[ConsumableUse],
+    own: &[Death],
+    filter: &ReportFilter,
+) -> Vec<PlayerDeath> {
+    let defensives = defensive_uses(fight, curated);
+    own.iter()
+        .filter(|d| filter.contains(d.t))
+        .map(|death| PlayerDeath {
+            context: death_context(fight, curated, death, consumables, &defensives),
+            death: death.clone(),
+        })
+        .collect()
 }
