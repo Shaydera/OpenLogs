@@ -1,19 +1,13 @@
-import type { DataGame, PlayerRef } from '../../api/types';
+import type { DataGame, PlayerRef, SetupRow, SetupSnapshot } from '../../api/types';
 import type { TalentLayout } from '../../gameData';
 import type { MessageKey } from '../../i18n/i18n';
 import type { PlacedNode, PlacedTree } from '../player/overview/talentModel';
-import { ROLE_ORDER, sortedRoster } from './players';
+import { ROLE_ORDER, roleTitleKey, sortedRoster } from './players';
 
 export interface SetupGroup {
   title: MessageKey;
   players: PlayerRef[];
 }
-
-const ROLE_TITLES: Record<string, MessageKey> = {
-  tank: 'role.tank',
-  healer: 'role.healer',
-  damage: 'role.damage',
-};
 
 export function talentRows(tree: PlacedTree): PlacedNode[][] {
   const chosen = tree.nodes.filter((placed) => placed.chosen).sort((a, b) => a.y - b.y || a.x - b.x);
@@ -46,7 +40,16 @@ export function setupGroups(players: PlayerRef[], game: DataGame, classNames: Ma
   }
   const roster = sortedRoster({ players });
   return ROLE_ORDER.map((role) => ({
-    title: role ? ROLE_TITLES[role] : 'role.unknown',
+    title: roleTitleKey(role),
     players: roster.filter((player) => player.role === role),
   })).filter((group) => group.players.length > 0);
+}
+
+/** The snapshot kind most logged rows share; `null` when no row is logged. */
+export function commonSnapshot(rows: SetupRow[]): SetupSnapshot['kind'] | null {
+  const counts = new Map<SetupSnapshot['kind'], number>();
+  for (const row of rows) if (row.setup.kind === 'logged') counts.set(row.setup.snapshot.kind, (counts.get(row.setup.snapshot.kind) ?? 0) + 1);
+  let common: SetupSnapshot['kind'] | null = null;
+  for (const [kind, count] of counts) if (common === null || count > counts.get(common)!) common = kind;
+  return common;
 }

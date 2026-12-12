@@ -329,6 +329,7 @@ fn every_report_reaches_the_ui_with_camel_case_keys() {
         ),
         ("player", player),
         ("player overview", player_overview),
+        ("setup table", setup_table),
         (
             "ability",
             call(

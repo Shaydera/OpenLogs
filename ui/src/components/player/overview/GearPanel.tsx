@@ -5,7 +5,7 @@ import { specIcon } from '../../../icons';
 import { formatInteger } from '../../../i18n/format';
 import { t } from '../../../i18n/i18n';
 import { GameIcon } from '../../GameIcon';
-import { type Table, SHEET_SLOTS, itemName, qualityColor } from './gearModel';
+import { type Table, SHEET_SLOTS, enchantLines, itemName, qualityColor } from './gearModel';
 import { useGameTable } from './useGameTable';
 
 const ITEM_ICON = 30;
@@ -63,21 +63,16 @@ function GearRow({ slot, item, items, enchants }: RowProps) {
       </span>
       <span role="cell" className="po-item">
         <span className="po-item-name">{name}</span>
-        {item.enchantIds
-          .filter((id) => id !== 0)
-          .map((id, index) => {
-            const enchant = enchants?.get(id);
-            return (
-              <span key={index} className="po-enchant">
-                <span className="po-enchant-name">{enchants !== undefined && (enchant?.name ?? <span className="num po-enchant-unknown">{id}</span>)}</span>
-                {enchant?.tier != null && (
-                  <span className="num po-tier" title={t('setup.enchantTierTitle', { tier: enchant.tier })}>
-                    {t('setup.enchantTier', { tier: enchant.tier })}
-                  </span>
-                )}
+        {enchantLines(item, enchants).map((enchant, index) => (
+          <span key={index} className="po-enchant">
+            <span className="po-enchant-name">{enchant.name !== undefined && (enchant.name ?? <span className="num po-enchant-unknown">{enchant.id}</span>)}</span>
+            {enchant.tier !== null && (
+              <span className="num po-tier" title={t('setup.enchantTierTitle', { tier: enchant.tier })}>
+                {t('setup.enchantTier', { tier: enchant.tier })}
               </span>
-            );
-          })}
+            )}
+          </span>
+        ))}
       </span>
       <span role="cell" className="po-gems">
         {item.gems.map((gem, index) => {

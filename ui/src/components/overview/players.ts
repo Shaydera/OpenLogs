@@ -1,6 +1,6 @@
 import type { PlayerRef, QuickOverview, Role } from '../../api/types';
 import { formatEventTime } from '../../i18n/format';
-import { t } from '../../i18n/i18n';
+import { type MessageKey, t } from '../../i18n/i18n';
 
 export const ROLE_ORDER: (Role | null)[] = ['tank', 'healer', 'damage', null];
 
@@ -17,8 +17,12 @@ export function spellName(source: Pick<QuickOverview, 'spells'>, spellId: number
   return source.spells[String(spellId)]?.name ?? t('overview.unknownSpell', { id: spellId });
 }
 
+export function roleTitleKey(role: Role | null): MessageKey {
+  return role ? `role.${role}` : 'role.unknown';
+}
+
 export function roleTitle(role: Role | null): string {
-  return role ? t(`role.${role}`) : t('role.unknown');
+  return t(roleTitleKey(role));
 }
 
 /** When a consumable or defensive was used: `m:ss`, or "pre-pull" before the pull. */

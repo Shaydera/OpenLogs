@@ -1,5 +1,5 @@
-import type { GearSlot } from '../../../api/types';
-import type { ItemInfo } from '../../../gameData';
+import type { GearItem, GearSlot } from '../../../api/types';
+import type { EnchantInfo, ItemInfo } from '../../../gameData';
 import { t } from '../../../i18n/i18n';
 
 export type Table<T> = Map<number, T> | null | undefined;
@@ -34,4 +34,20 @@ export const itemName = (items: Table<ItemInfo>, id: number) => (items === undef
 export function qualityColor(info: ItemInfo | undefined): string | undefined {
   const quality = info ? QUALITIES[info.quality] : undefined;
   return quality ? `var(--quality-${quality})` : undefined;
+}
+
+export interface EnchantLine {
+  id: number;
+  /** `undefined` while the enchant table loads; `null` when it lacks the enchant, which then shows by ID. */
+  name: string | null | undefined;
+  tier: number | null;
+}
+
+export function enchantLines(item: GearItem, enchants: Table<EnchantInfo>): EnchantLine[] {
+  return item.enchantIds
+    .filter((id) => id !== 0)
+    .map((id) => {
+      const enchant = enchants?.get(id);
+      return { id, name: enchants === undefined ? undefined : (enchant?.name ?? null), tier: enchant?.tier ?? null };
+    });
 }
