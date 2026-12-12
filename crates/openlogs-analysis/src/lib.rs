@@ -80,8 +80,8 @@ pub use overview::{
 pub use phases::{configured_phases, run_phases};
 pub use player::{
     AugTarget, BuffKind, BuffRow, CAST_TIMELINE_ROWS, CastKind, CastRow, EBON_MIGHT, Metric,
-    PRESCIENCE, PlayerAbility, PlayerDeath, PlayerDetail, SERIES_STEP_MS, SupportRecipient,
-    player_detail,
+    PRESCIENCE, PlayerAbilities, PlayerAbility, PlayerDeath, PlayerDetail, PlayerOverview,
+    SERIES_STEP_MS, SupportRecipient, player_detail, player_overview,
 };
 pub use recap::{DeathRecap, RECAP_WINDOW_MS, RecapEvent, RecapKind, death_recaps};
 pub use replay::{

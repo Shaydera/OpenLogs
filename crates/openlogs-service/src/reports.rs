@@ -1,5 +1,5 @@
 use openlogs_analysis::{
-    ActorId, Attribution, Dimension, Fight, Metric, Overkill, ReportFilter, Scope, UnitRef,
+    ActorId, Attribution, Dimension, Fight, Overkill, ReportFilter, Scope, UnitRef,
 };
 use openlogs_gamedata::{ChannelSpells, Curated, SpellClasses};
 use openlogs_index::DataGame;
@@ -118,13 +118,8 @@ pub fn player_overview(
     setup_supported: bool,
 ) -> Result<PlayerOverviewDto, String> {
     let filter = filter.to_filter(fight);
-    let whole = Scope::default();
-    let detail = |metric| {
-        openlogs_analysis::player_detail(fight, curated, player, metric, &filter, &whole)
-            .ok_or_else(|| format!("Actor {player} is not a player of this pull"))
-    };
-    let damage = detail(Metric::Damage)?;
-    let healing = detail(Metric::Healing)?;
+    let overview = openlogs_analysis::player_overview(fight, curated, player, &filter)
+        .ok_or_else(|| format!("Actor {player} is not a player of this pull"))?;
     let own = Scope {
         source: vec![UnitRef::Player(player)],
         ..Scope::default()
@@ -133,8 +128,7 @@ pub fn player_overview(
     Ok(player_overview_dto(
         fight,
         curated,
-        &damage,
-        &healing,
+        &overview,
         &kicks,
         game,
         setup_supported,

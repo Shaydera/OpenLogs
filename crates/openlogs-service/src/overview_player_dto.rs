@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use openlogs_analysis::{
-    ActorId, Fight, FightKind, InterruptsReport, PlayerDetail, Setup, SpellId,
+    ActorId, Fight, FightKind, InterruptsReport, PlayerAbilities, PlayerOverview, Setup, SpellId,
 };
 use openlogs_gamedata::{Curated, PrimaryStat};
 use openlogs_index::DataGame;
@@ -345,11 +345,11 @@ fn setup_state(
 
 fn ability_breakdown(
     names: &mut Names,
-    detail: &PlayerDetail,
+    metric: &PlayerAbilities,
 ) -> SpellBreakdownDto<OverviewAbilityDto> {
     SpellBreakdownDto {
-        total: detail.total,
-        rows: detail
+        total: metric.total,
+        rows: metric
             .abilities
             .iter()
             .map(|ability| OverviewAbilityDto {
@@ -360,28 +360,26 @@ fn ability_breakdown(
     }
 }
 
-/// `damage` and `healing` are the player's pages without a target or ability selection, `kicks`
-/// the player's own interrupts and dispels, all in one filter.
+/// `kicks` are the player's own interrupts and dispels, in the overview's filter.
 pub fn player_overview_dto(
     fight: &Fight,
     curated: &Curated,
-    damage: &PlayerDetail,
-    healing: &PlayerDetail,
+    overview: &PlayerOverview,
     kicks: &InterruptsReport,
     game: DataGame,
     setup_supported: bool,
 ) -> PlayerOverviewDto {
-    let player = damage.player;
+    let player = overview.player;
     let mut names = Names::new(fight);
-    let damage_breakdown = ability_breakdown(&mut names, damage);
-    let healing_breakdown = ability_breakdown(&mut names, healing);
-    let taken = taken_rows(&mut names, &damage.taken_by_spell);
+    let damage_breakdown = ability_breakdown(&mut names, &overview.damage);
+    let healing_breakdown = ability_breakdown(&mut names, &overview.healing);
+    let taken = taken_rows(&mut names, &overview.taken_by_spell);
     let mut context_spells = BTreeMap::new();
     let deaths = death_dtos(
         fight,
         curated,
         &mut names,
-        &damage.deaths,
+        &overview.deaths,
         &mut context_spells,
     );
     let kicks = interrupts_report_dto(fight, kicks);
