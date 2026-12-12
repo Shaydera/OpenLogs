@@ -29,6 +29,7 @@ import type {
   Metric,
   PlayerDetail,
   PlayerOverview,
+  SetupTable,
   PullComparison,
   QuickOverview,
   SetCommand,
@@ -363,6 +364,7 @@ export function createClient({ engine: getEngine, dungeons, channelSpells, spell
       report<PlayerDetail>(logId, [fightIndex], 'player_detail', { fightIndex, player, metric, filter, scope }),
     playerOverview: (logId: string, fightIndex: number, player: number, filter: ReportFilter) =>
       report<PlayerOverview>(logId, [fightIndex], 'player_overview', { fightIndex, player, filter }),
+    setupTable: (logId: string, fightIndex: number) => report<SetupTable>(logId, [fightIndex], 'setup_table', { fightIndex }),
     abilityDetail: (logId: string, fightIndex: number, player: number, spell: number, pet: string | null, metric: Metric, filter: ReportFilter, scope: Scope) =>
       report<AbilityDetail>(logId, [fightIndex], 'ability_detail', { fightIndex, player, spell, pet, metric, filter, scope }),
     targetDetail: (logId: string, fightIndex: number, name: string, filter: ReportFilter, scope: Scope) =>

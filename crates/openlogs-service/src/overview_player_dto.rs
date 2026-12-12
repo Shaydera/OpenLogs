@@ -328,7 +328,7 @@ fn setup_dto(fight: &Fight, player: ActorId, setup: &Setup, game: DataGame) -> S
     }
 }
 
-fn setup_state(
+pub(crate) fn setup_state(
     fight: &Fight,
     player: ActorId,
     game: DataGame,
@@ -407,6 +407,38 @@ pub fn player_overview_dto(
         roster: page_roster(fight, referenced),
         spells,
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupRowDto {
+    pub actor_id: ActorId,
+    pub item_level: Option<u32>,
+    pub class_name: Option<String>,
+    pub setup: SetupStateDto,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupTableDto {
+    pub rows: Vec<SetupRowDto>,
+}
+
+pub fn setup_table_dto(fight: &Fight, game: DataGame, setup_supported: bool) -> SetupTableDto {
+    let rows = fight
+        .actors
+        .players()
+        .map(|actor| SetupRowDto {
+            actor_id: actor.id,
+            item_level: actor.item_level,
+            class_name: actor
+                .class()
+                .and_then(openlogs_gamedata::class)
+                .map(|class| class.name.to_string()),
+            setup: setup_state(fight, actor.id, game, setup_supported),
+        })
+        .collect();
+    SetupTableDto { rows }
 }
 
 #[cfg(test)]
@@ -840,5 +872,39 @@ mod tests {
         let dto = overview(&(fight, hunter), whole(), DataGame::Retail, true);
         assert_eq!(dto.taken.rows.len(), 8);
         assert_eq!(dto.taken.total, 1_400);
+    }
+
+    #[test]
+    fn setup_table_has_a_row_per_player_with_the_overview_setup() {
+        let (fight, hunter) = raid(
+            FightKind::Pull,
+            Some(HAVOC),
+            Some(setup(1_000, "12/11/2026 19:41:02.000", vec![item(1)])),
+        );
+        let priest = fight.actors.players().find(|a| a.id != hunter).unwrap().id;
+        let table = setup_table_dto(&fight, DataGame::Retail, true);
+        assert_eq!(table.rows.len(), 2);
+        let with = table.rows.iter().find(|r| r.actor_id == hunter).unwrap();
+        assert!(matches!(with.setup, SetupStateDto::Logged(_)));
+        assert_eq!(
+            with.setup,
+            setup_state(&fight, hunter, DataGame::Retail, true)
+        );
+        assert_eq!(with.class_name.as_deref(), Some("Demon Hunter"));
+        let without = table.rows.iter().find(|r| r.actor_id == priest).unwrap();
+        assert_eq!(without.setup, SetupStateDto::Missing);
+    }
+
+    #[test]
+    fn setup_table_rows_are_unsupported_without_setups() {
+        let (fight, _) = raid(FightKind::Pull, Some(HAVOC), None);
+        let table = setup_table_dto(&fight, DataGame::Retail, false);
+        assert_eq!(table.rows.len(), 2);
+        assert!(
+            table
+                .rows
+                .iter()
+                .all(|r| r.setup == SetupStateDto::Unsupported)
+        );
     }
 }

@@ -6,6 +6,7 @@
   --font-text: 'IBM Plex Sans', sans-serif;
   --font-mono: 'IBM Plex Mono', monospace;
   --font-brand: 'Fraunces', serif;
+  --octagon: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
 
   /* Game icon frame: 1px black border. */
   --icon-edge: #000000;

@@ -21,6 +21,7 @@ import { ConsumablesPanel } from './overview/ConsumablesPanel';
 import { CooldownsPanel } from './overview/CooldownsPanel';
 import { DeathsPanel } from './overview/DeathsPanel';
 import { SetOverview } from './overview/SetOverview';
+import { SetupPanel } from './overview/SetupPanel';
 import { setRows } from './overview/setOverviewModel';
 import { Timeline } from './overview/Timeline';
 import { PlayerOverviewView } from './player/overview/PlayerOverviewView';
@@ -65,7 +66,7 @@ export function FightView() {
   useFocusRequest('fight', () => titleRef.current ?? crumbRef.current);
   if (view.kind === 'set') return log && <SetScreen log={log} set={view.set} titleRef={titleRef} crumbRef={crumbRef} />;
   const row = view.kind === 'fight' ? log?.fights.find((f) => f.index === view.fightIndex) : undefined;
-  if (!row) return null;
+  if (!log || !row) return null;
   // The comparison replaces the tabs; tab, range and details wait in the store for "Back".
   if (comparing)
     return (
@@ -91,6 +92,7 @@ export function FightView() {
       {/* The timeline is the Overview's brush and always shows the whole pull. */}
       <Timeline overview={overview} run={row.run !== null} />
       <RangeOverview whole={overview} />
+      <SetupPanel logId={log.id} fightIndex={row.index} whole={overview} />
     </>
   ) : (
     <>

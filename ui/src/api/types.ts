@@ -1524,6 +1524,19 @@ export interface Setup {
 /** `unsupported`: the game logs no setups the app reads. */
 export type SetupState = { kind: 'unsupported' } | { kind: 'missing' } | ({ kind: 'logged' } & Setup);
 
+/** Mirrors `crates/openlogs-service/src/overview_player_dto.rs`. */
+export interface SetupRow {
+  actorId: number;
+  itemLevel: number | null;
+  className: string | null;
+  setup: SetupState;
+}
+
+/** Mirrors `crates/openlogs-service/src/overview_player_dto.rs`. */
+export interface SetupTable {
+  rows: SetupRow[];
+}
+
 export interface PlayerOverview {
   player: PlayerRef;
   specName: string | null;

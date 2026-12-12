@@ -352,6 +352,14 @@ impl Engine {
                     args.scope,
                 )?)
             }
+            "setup_table" => {
+                let args: PullArgs = parse(args_json)?;
+                json(openlogs_service::setup_table(
+                    self.fight(args.fight_index)?,
+                    DataGame::of(self.index.flavor),
+                    GameFlavor::keeps_setup(self.index.flavor),
+                ))
+            }
             "player_overview" => {
                 let args: OverviewPlayerArgs = parse(args_json)?;
                 json(openlogs_service::player_overview(
@@ -480,7 +488,7 @@ impl Engine {
                 ))
             }
             "replay" => {
-                let args: ReplayArgs = parse(args_json)?;
+                let args: PullArgs = parse(args_json)?;
                 json(openlogs_service::replay(
                     self.fight(args.fight_index)?,
                     curated,
@@ -804,7 +812,7 @@ fn json<T: serde::Serialize>(value: T) -> Result<String, String> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ReplayArgs {
+struct PullArgs {
     fight_index: u32,
 }
 

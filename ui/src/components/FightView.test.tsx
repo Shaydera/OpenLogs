@@ -27,6 +27,7 @@ vi.mock('../api/client', () => ({
     resourcesReport: vi.fn(),
     comparePulls: vi.fn(),
     breakdownReport: vi.fn(),
+    setupTable: vi.fn(async () => ({ rows: [] })),
   },
 }));
 

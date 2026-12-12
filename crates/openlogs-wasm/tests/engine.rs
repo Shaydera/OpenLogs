@@ -302,6 +302,14 @@ fn every_report_reaches_the_ui_with_camel_case_keys() {
         pull(json!({ "player": faelan })),
     );
     assert_eq!(player_overview["setup"]["kind"], "logged");
+    let setup_table = call(&engine, "setup_table", json!({ "fightIndex": 1 }));
+    let faelan_row = setup_table["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["actorId"] == faelan)
+        .unwrap();
+    assert_eq!(faelan_row["setup"]["kind"], "logged");
     let reports = [
         ("breakdown", breakdown),
         ("options", options),
@@ -321,6 +329,7 @@ fn every_report_reaches_the_ui_with_camel_case_keys() {
         ),
         ("player", player),
         ("player overview", player_overview),
+        ("setup table", setup_table),
         (
             "ability",
             call(

@@ -11,7 +11,9 @@ use crate::detail_dto::{AbilityDetailDto, TargetDetailDto, ability_detail_dto, t
 use crate::interrupts_dto::{InterruptsReportDto, interrupts_report_dto};
 use crate::meter_dto::{MeterCategoryDto, MeterDto, meter_dto};
 use crate::overview_dto::{QuickOverviewDto, quick_overview_dto};
-use crate::overview_player_dto::{PlayerOverviewDto, player_overview_dto};
+use crate::overview_player_dto::{
+    PlayerOverviewDto, SetupTableDto, player_overview_dto, setup_table_dto,
+};
 use crate::player_dto::{MetricDto, PlayerDetailDto, player_detail_dto};
 use crate::recap_dto::{DeathsReportDto, deaths_report_dto};
 use crate::replay_dto::{ReplayDto, replay_dto};
@@ -133,6 +135,11 @@ pub fn player_overview(
         game,
         setup_supported,
     ))
+}
+
+/// Every player's setup in the pull.
+pub fn setup_table(fight: &Fight, game: DataGame, setup_supported: bool) -> SetupTableDto {
+    setup_table_dto(fight, game, setup_supported)
 }
 
 #[allow(clippy::too_many_arguments)]

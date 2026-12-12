@@ -2,7 +2,7 @@ import type { SetupSnapshot, SetupStat } from '../../../api/types';
 import { formatClock, formatInteger } from '../../../i18n/format';
 import { t } from '../../../i18n/i18n';
 
-function snapshotLabel(snapshot: SetupSnapshot): string {
+export function snapshotLabel(snapshot: SetupSnapshot): string {
   switch (snapshot.kind) {
     case 'pullStart':
       return t('setup.statsAtPull');
