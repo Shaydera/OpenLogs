@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import type { TargetDetail } from '../../api/types';
 import { useFocusRequest } from '../../hooks/useFocusRequest';
-import { formatAmount, formatEventTime, formatInteger, formatMillions, formatSeconds, formatShare } from '../../i18n/format';
+import { formatAmount, formatEventTime, formatInteger, formatSeconds, formatShare } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { useApp } from '../../store';
 import { Facts } from '../detail/Facts';
@@ -68,7 +68,7 @@ export function TargetDetailView({ detail }: { detail: TargetDetail }) {
                       .join(' · ')}
                   </span>
                 </span>
-                <span className="num elink-amount">{formatMillions(enemy.damageTaken)}</span>
+                <span className="num elink-amount">{formatAmount(enemy.damageTaken)}</span>
               </button>
             );
           })}
@@ -245,7 +245,7 @@ export function TargetDetailView({ detail }: { detail: TargetDetail }) {
                         </span>
                       </span>
                       <span role="cell" className="num bp-end">
-                        {formatMillions(row.amount)}
+                        {formatAmount(row.amount)}
                       </span>
                       <span role="cell" className="num bp-end bp-share">
                         {detail.damageTaken > 0 ? formatShare((row.amount / detail.damageTaken) * 100) : '—'}

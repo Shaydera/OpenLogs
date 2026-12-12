@@ -146,18 +146,6 @@ export function formatAgo(ms: number): string {
   return `−${span}`;
 }
 
-/** Millions with two decimals at every size: `142.44M`, `0.30M`, `−0.18M`. */
-export function formatMillions(value: number): string {
-  if (value < 0) return `−${formatMillions(-value)}`;
-  return t('unit.millions', { value: twoDecimals.format(value / 1e6) });
-}
-
-/** A difference in millions with its sign: `+12.34M`, `−13.86M`, `±0`. */
-export function formatSignedMillions(value: number): string {
-  if (value === 0) return t('unit.noChange');
-  return value > 0 ? `+${formatMillions(value)}` : formatMillions(value);
-}
-
 /** A 0–100 share with exactly two decimals: `7.52%`, `0.00%`, `100.00%`. */
 export function formatShare(value: number): string {
   return twoDecimalPercent.format(value / 100);

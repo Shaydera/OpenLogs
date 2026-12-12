@@ -12,7 +12,6 @@ import {
   formatEventTime,
   formatEventTimeTenths,
   formatList,
-  formatMillions,
   formatOrdinal,
   formatOffsetSeconds,
   formatPercent,
@@ -22,7 +21,6 @@ import {
   formatSignedAmount,
   formatSignedDuration,
   formatSignedInteger,
-  formatSignedMillions,
   formatSignedScaled,
 } from './format';
 
@@ -34,14 +32,14 @@ describe('formatters (en-US)', () => {
       ['512', '4.9k', '224k', '22.49M', '1.894B', '1.0k', '100k', '1.00M', '1.000B'],
     ],
     [
-      'whole-k, tenths and millions amounts',
-      () => [...[4_923, 999.6, -30_091].map(formatAmountWhole), ...[916, 518_440, 999_960].map(formatAmountTenths), ...[54_464, -177_437, 1_234_567_890].map(formatMillions)],
-      ['5k', '1k', '−30k', '916', '518.4k', '1.00M', '0.05M', '−0.18M', '1,234.57M'],
+      'whole-k and tenths amounts',
+      () => [...[4_923, 999.6, -30_091].map(formatAmountWhole), ...[916, 518_440, 999_960].map(formatAmountTenths)],
+      ['5k', '1k', '−30k', '916', '518.4k', '1.00M'],
     ],
     [
       'signed differences',
-      () => [formatSignedAmount(-4_920), formatSignedAmount(0), formatSignedMillions(12_340_000), formatSignedMillions(0), formatSignedInteger(-1_200), formatSignedDuration(-14_200), formatSignedDuration(400)],
-      ['−4.9k', '0', '+12.34M', '±0', '−1,200', '−0:14', '0:00'],
+      () => [formatSignedAmount(-4_920), formatSignedAmount(0), formatSignedInteger(-1_200), formatSignedDuration(-14_200), formatSignedDuration(400)],
+      ['−4.9k', '0', '−1,200', '−0:14', '0:00'],
     ],
     [
       'pull times and times before an event',
