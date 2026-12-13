@@ -890,6 +890,8 @@ export const en = {
   'cutoff.setUntil': 'Each pull until its {nth} death',
   'cutoff.setCut': '{cut} of {count} pulls cut',
   'cutoff.clear': 'Show the whole pull',
+  'cutoff.later': 'One death later',
+  'cutoff.earlier': 'One death earlier',
   'cutoff.mark': '{nth} death',
   'cutoff.markAt': '{nth} death {time}',
   'cutoff.rest': 'not analysed · {duration}',

@@ -14,6 +14,14 @@ function SkullIcon() {
   );
 }
 
+function Chevron({ up }: { up: boolean }) {
+  return (
+    <svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={up ? 'M1 4l3-3 3 3' : 'M1 1l3 3 3-3'} />
+    </svg>
+  );
+}
+
 function typedOrdinalAround(text: string): [string, string] {
   const n = Number(text);
   return text.trim() !== '' && Number.isInteger(n) && n >= 0 ? ordinalAround(n) : ['', ''];
@@ -28,7 +36,7 @@ export function DeathCutoffChip() {
   const deaths = useApp((s) => s.overview?.timeline.markers.deaths.length ?? 0);
   const setPulls = useApp((s) => s.setPulls);
   const setDeathCutoff = useApp((s) => s.setDeathCutoff);
-  const field = useDeathCutoffDraft();
+  const { props: field, stepper } = useDeathCutoffDraft();
   if (deathCutoff === null || !offered) return null;
   const cutPulls = setPulls?.filter((p) => p.cutoffMs !== null).length ?? 0;
   const label: MessageKey = inSet
@@ -50,13 +58,31 @@ export function DeathCutoffChip() {
       <span>
         {before}
         {beforeNumber}
-        <input
-          type="number"
-          className="death-chip-number"
-          aria-label={t('options.deathCutoff')}
-          style={{ width: `${Math.max(field.value.length, 1)}ch` }}
-          {...field}
-        />
+        <span className="death-chip-field">
+          <input
+            type="number"
+            className="death-chip-number"
+            aria-label={t('options.deathCutoff')}
+            style={{ width: `${Math.max(field.value.length, 1)}ch` }}
+            {...field}
+          />
+          <span className="death-chip-step">
+            {([1, -1] as const).map((delta) => (
+              <button
+                key={delta}
+                type="button"
+                tabIndex={-1}
+                aria-label={t(delta > 0 ? 'cutoff.later' : 'cutoff.earlier')}
+                disabled={!stepper.canStep(delta)}
+                // Keeps the focus in the field, which would otherwise apply its draft on blur.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => stepper.stepBy(delta)}
+              >
+                <Chevron up={delta > 0} />
+              </button>
+            ))}
+          </span>
+        </span>
         {afterNumber}
         {after}
       </span>
