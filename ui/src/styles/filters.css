@@ -65,9 +65,15 @@
 .death-chip { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 4px 0 10px; border: 1px solid var(--death-tint-line); border-radius: 999px; background: var(--death-tint); color: var(--death); font-size: 13px; }
 .death-chip-static { padding-right: 10px; }
 .death-chip-time { color: var(--faint); font-variant-numeric: tabular-nums; }
-.death-chip-number { height: 20px; margin: 0; padding: 0 1px; border: 1px solid transparent; border-radius: 4px; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center; appearance: textfield; -moz-appearance: textfield; }
+.death-chip-field { display: inline-flex; align-items: stretch; height: 22px; margin: 0 3px; border: 1px solid var(--death-tint-line); border-radius: 5px; background: var(--tile); vertical-align: middle; overflow: hidden; }
+.death-chip-field:hover { border-color: color-mix(in srgb, var(--death) 55%, var(--death-tint-line)); }
+.death-chip-field:focus-within { border-color: var(--death); }
+.death-chip-number { box-sizing: content-box; height: auto; margin: 0; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: center; appearance: textfield; -moz-appearance: textfield; }
 .death-chip-number::-webkit-inner-spin-button, .death-chip-number::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
-.death-chip-number:hover { border-color: var(--death-tint-line); }
-.death-chip-number:focus { border-color: var(--death); outline: none; background: var(--tile); }
+.death-chip-number:focus { outline: none; }
+.death-chip-step { display: flex; flex-direction: column; border-left: 1px solid var(--death-tint-line); }
+.death-chip-step button { display: flex; flex: 1; align-items: center; justify-content: center; width: 14px; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.death-chip-step button:hover:not(:disabled) { background: color-mix(in srgb, var(--death) 18%, transparent); }
+.death-chip-step button:disabled { opacity: 0.35; cursor: default; }
 .death-chip-clear { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
 .death-chip-clear:hover { background: color-mix(in srgb, var(--death) 18%, transparent); }

@@ -19,11 +19,21 @@ describe('tab bar', () => {
     expect(replay?.querySelector('svg')).not.toBeNull();
   });
 
-  it('selects no tab while a player overview is shown and keeps the current one reachable', () => {
+  it('selects Overview while a player overview is shown', () => {
     useApp.setState({ tab: 'damage', details: [{ kind: 'player', player: 4, view: 'overview' }] });
     render(<TabBar />);
-    expect(screen.queryByRole('tab', { selected: true })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Damage Done' })).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tab', { selected: true })).toHaveAccessibleName('Overview');
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('tabindex', '0');
+  });
+
+  it("opens the shown player's overview from the Overview tab", async () => {
+    const setTab = vi.fn(async () => {});
+    const setPlayerView = vi.fn(async () => {});
+    useApp.setState({ tab: 'damage', details: [{ kind: 'player', player: 4 }], setTab, setPlayerView });
+    render(<TabBar />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(setPlayerView).toHaveBeenCalledWith('overview');
+    expect(setTab).not.toHaveBeenCalled();
   });
 
   it('keeps the tabs a set has not focusable but inert, with the reason', async () => {

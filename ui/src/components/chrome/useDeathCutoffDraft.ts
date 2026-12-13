@@ -23,9 +23,9 @@ interface PendingApply {
 }
 
 /**
- * The props of a death cutoff field. A valid number applies shortly after typing; Enter and leaving
- * the field apply what is typed, an empty or invalid field turning the cutoff off; Escape keeps the
- * applied cutoff.
+ * The props of a death cutoff field and a stepper for it. A valid number applies shortly after typing;
+ * Enter and leaving the field apply what is typed, an empty or invalid field turning the cutoff off;
+ * Escape keeps the applied cutoff. A step applies at once, from what is typed or else the applied cutoff.
  */
 export function useDeathCutoffDraft() {
   const deathCutoff = useApp((s) => s.deathCutoff);
@@ -60,7 +60,19 @@ export function useDeathCutoffDraft() {
     setDraft(asDraft(next));
     apply(next);
   };
-  return {
+  const typed = Number(draft);
+  const stepFrom = draft.trim() !== '' && Number.isInteger(typed) ? typed : deathCutoff;
+  const stepTo = (delta: number) => (stepFrom === null ? null : Math.min(MAX_DEATH_CUTOFF, Math.max(1, stepFrom + delta)));
+  const stepper = {
+    canStep: (delta: number) => !loading && stepFrom !== null && stepTo(delta) !== stepFrom,
+    stepBy: (delta: number) => {
+      const next = stepTo(delta);
+      if (next === null) return;
+      setDraft(asDraft(next));
+      apply(next);
+    },
+  };
+  const props = {
     value: draft,
     min: 1,
     max: MAX_DEATH_CUTOFF,
@@ -85,4 +97,5 @@ export function useDeathCutoffDraft() {
       event.currentTarget.blur();
     },
   };
+  return { props, stepper };
 }

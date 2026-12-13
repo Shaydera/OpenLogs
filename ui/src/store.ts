@@ -1626,8 +1626,8 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     const keep = tab === 'damage' || tab === 'healing';
     const top = details[details.length - 1];
     const overview = shownPlayerOverview(details);
-    // An ability page belongs to one metric; switching the metric shows its player instead. The overview has no tab of its own:
-    // Damage Done and Healing open the player's page of that metric.
+    // An ability page belongs to one metric; switching the metric shows its player instead. Damage Done and Healing open the
+    // shown player's page of that metric.
     const kept = !keep
       ? []
       : top?.kind === 'ability' && tab !== current
@@ -1657,14 +1657,16 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
 
   async setPlayerView(view) {
     const { details, tab } = get();
-    const top = details[details.length - 1];
+    // An ability page shows its player's view in place of itself.
+    const pages = details.at(-1)?.kind === 'ability' ? details.slice(0, -1) : details;
+    const top = pages[pages.length - 1];
     if (top?.kind !== 'player') return;
-    const shownView = shownPlayerOverview(details) ? 'overview' : tab;
-    if (view === shownView) return;
+    const shownView = pages === details && shownPlayerOverview(details) ? 'overview' : tab;
+    if (pages === details && view === shownView) return;
     const shown = { kind: 'player' as const, player: top.player, ...(view === 'overview' ? { view } : {}) };
     set({
       ...(view === 'overview' ? {} : { tab: view }),
-      details: [...details.slice(0, -1), shown],
+      details: [...pages.slice(0, -1), shown],
       report: null, breakdown: null,
       reportError: null,
     });

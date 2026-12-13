@@ -28,11 +28,12 @@ const replayIcon = (
 /**
  * The fight's tab row: `lead` at its start, then the tabs with the Replay tab last; a whole run
  * has no replay. A pull set keeps the tabs it has not visible and focusable, disabled with the reason.
- * No tab is selected while a player's overview is shown; the current tab stays the focusable one.
+ * A player's overview selects the Overview tab, which on a player's page opens their overview.
  */
 export function TabBar({ lead }: { lead?: ReactNode }) {
-  const tab = useApp((s) => s.tab);
-  const selectedTab = useApp((s) => (shownPlayerOverview(s.details) ? null : s.tab));
+  const tab = useApp((s) => (shownPlayerOverview(s.details) ? 'overview' : s.tab));
+  const onPlayerPage = useApp((s) => ['player', 'ability'].includes(s.details.at(-1)?.kind ?? ''));
+  const setPlayerView = useApp((s) => s.setPlayerView);
   const log = useApp((s) => s.log);
   const view = useApp((s) => s.view);
   const withReplay = useApp(replayOffered);
@@ -42,6 +43,7 @@ export function TabBar({ lead }: { lead?: ReactNode }) {
   const tabRefs = useRef<Map<FightTab, HTMLButtonElement>>(new Map());
   const reasonId = useId();
   useFocusRequest('tab', () => tabRefs.current.get(tab));
+  const select = (target: FightTab) => void (target === 'overview' && onPlayerPage ? setPlayerView('overview') : setTab(target));
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     // Focus can rest on a disabled tab, which never becomes the selected one.
@@ -51,7 +53,7 @@ export function TabBar({ lead }: { lead?: ReactNode }) {
     event.preventDefault();
     tabRefs.current.get(target)?.focus();
     // Home on the first tab or End on the last only moves focus; selecting again would reload it.
-    if (target !== selectedTab && offered(target)) void setTab(target);
+    if (target !== tab && offered(target)) select(target);
   }
 
   const anyDisabled = tabs.some((entry) => !offered(entry.tab));
@@ -60,7 +62,7 @@ export function TabBar({ lead }: { lead?: ReactNode }) {
       {lead}
       <div className="tabs" role="tablist" aria-label={t('tabs.label')} onKeyDown={onTabKey}>
         {tabs.map((entry) => {
-          const selected = entry.tab === selectedTab;
+          const selected = entry.tab === tab;
           const replay = entry.tab === 'replay';
           const disabled = !offered(entry.tab);
           return (
@@ -80,7 +82,7 @@ export function TabBar({ lead }: { lead?: ReactNode }) {
               aria-describedby={disabled ? reasonId : undefined}
               title={disabled ? t('tabs.singlePullOnly') : undefined}
               tabIndex={entry.tab === tab ? 0 : -1}
-              onClick={() => !disabled && void setTab(entry.tab)}
+              onClick={() => !disabled && select(entry.tab)}
             >
               {replay && replayIcon}
               {t(entry.key)}

@@ -15,7 +15,7 @@ const field = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'St
 function sentence(): string {
   const read = (node: Node): string =>
     node instanceof HTMLInputElement ? node.value : node instanceof Element ? Array.from(node.childNodes).map(read).join('') : (node.textContent ?? '');
-  return read(field().parentElement!);
+  return read(field().parentElement!.parentElement!);
 }
 
 beforeEach(() => {
@@ -111,6 +111,31 @@ describe('DeathCutoffChip', () => {
         unmount();
         expect(useApp.getState().setDeathCutoff).toHaveBeenCalledWith(7);
       });
+    });
+
+    it('steps to the next or previous death from the arrows, never below the first', async () => {
+      render(<DeathCutoffChip />);
+      await userEvent.click(screen.getByRole('button', { name: 'One death later' }));
+      expect(useApp.getState().setDeathCutoff).toHaveBeenLastCalledWith(4);
+      expect(sentence()).toBe('Until the 4th death');
+
+      act(() => useApp.setState({ deathCutoff: 1, overviewCutoff: 1 }));
+      expect(screen.getByRole('button', { name: 'One death earlier' })).toBeDisabled();
+    });
+
+    it('steps into range from a typed number beyond it', async () => {
+      render(<DeathCutoffChip />);
+      fireEvent.change(field(), { target: { value: '1000' } });
+      await userEvent.click(screen.getByRole('button', { name: 'One death later' }));
+      expect(useApp.getState().setDeathCutoff).toHaveBeenLastCalledWith(999);
+    });
+
+    it('steps from a typed number that is still waiting', async () => {
+      render(<DeathCutoffChip />);
+      fireEvent.change(field(), { target: { value: '7' } });
+      await userEvent.click(screen.getByRole('button', { name: 'One death earlier' }));
+      expect(useApp.getState().setDeathCutoff).toHaveBeenLastCalledWith(6);
+      expect(field()).toHaveValue(6);
     });
 
     it('turns the cutoff off when the emptied field is left', async () => {

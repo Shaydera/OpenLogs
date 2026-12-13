@@ -70,14 +70,26 @@ describe('SetupPanel', () => {
   });
 
   it('lists the choice node in the legend only for retail', async () => {
+    vi.mocked(talentLayouts).mockResolvedValue({});
     vi.mocked(api.setupTable).mockResolvedValue({ rows: [1, 2, 3, 4].map(logged) });
     const { unmount } = render(<SetupPanel logId="log" fightIndex={0} whole={overviewFixture} />);
-    await screen.findByRole('button', { name: 'Edrin' });
-    expect(screen.getByText('Choice node')).toBeInTheDocument();
+    expect(await screen.findByText('Choice node')).toBeInTheDocument();
     unmount();
     setCurrentLog({ dataGame: 'forever' });
     render(<SetupPanel logId="log" fightIndex={0} whole={overviewFixture} />);
-    await screen.findByRole('button', { name: 'Edrin' });
+    await screen.findByText('Points in a multi-rank talent');
+    expect(screen.queryByText('Choice node')).toBeNull();
+  });
+
+  it('shows the logged talent points when no talent tree can be drawn', async () => {
+    const withTalents = (actorId: number): SetupRow => {
+      const row = logged(actorId);
+      return row.setup.kind === 'logged' ? { ...row, setup: { ...row.setup, layoutKey: 577, talents: [{ node: 1, entry: 2, rank: 1 }, { node: 3, entry: 4, rank: 2 }] } } : row;
+    };
+    vi.mocked(api.setupTable).mockResolvedValue({ rows: [1, 2, 3, 4].map(withTalents) });
+    render(<SetupPanel logId="log" fightIndex={0} whole={overviewFixture} />);
+    expect(await screen.findByText('Talent trees are missing from the game data')).toBeInTheDocument();
+    expect(within(rowOf('Edrin')).getByText('3 points as logged')).toBeInTheDocument();
     expect(screen.queryByText('Choice node')).toBeNull();
   });
 });

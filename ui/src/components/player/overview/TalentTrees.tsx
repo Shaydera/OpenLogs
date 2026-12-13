@@ -4,7 +4,7 @@ import { talentLayouts } from '../../../gameData';
 import { useDismiss } from '../../../hooks/useDismiss';
 import { specIcon } from '../../../icons';
 import { formatInteger } from '../../../i18n/format';
-import { t } from '../../../i18n/i18n';
+import { type MessageKey, t } from '../../../i18n/i18n';
 import { GameIcon, MonogramTile } from '../../GameIcon';
 import { type PlacedNode, type PlacedTree, placeTrees, rankSum } from './talentModel';
 import { useGameTable } from './useGameTable';
@@ -46,7 +46,7 @@ export function TalentTrees({ talents, game, layoutKey, color }: Props) {
         {game === 'retail' && trees.length > 0 && <Legend />}
       </div>
       {trees.length > 0 && <TreeRow trees={trees} game={game} nodeSize={grid.node} />}
-      {placed && placed.unknown.length > 0 && <UnknownTalents picks={placed.unknown} />}
+      {placed && placed.unknown.length > 0 && <UnknownTalents picks={placed.unknown} title={layouts === null ? 'setup.noTrees' : 'setup.talentsUnknown'} />}
     </section>
   );
 }
@@ -228,12 +228,12 @@ function TalentTip({ id, node, tree, frame, game, nodeSize }: TipProps) {
   );
 }
 
-function UnknownTalents({ picks }: { picks: TalentPick[] }) {
+function UnknownTalents({ picks, title }: { picks: TalentPick[]; title: MessageKey }) {
   const nodes = [...new Set(picks.map((picked) => picked.node))];
   return (
     <section className="po-talents-unknown" aria-labelledby="po-talents-unknown-title">
       <h3 id="po-talents-unknown-title" className="cap po-talents-unknown-title">
-        {t('setup.talentsUnknown')}
+        {t(title)}
       </h3>
       <ul className="po-talents-unknown-list">
         {nodes.map((id) => (

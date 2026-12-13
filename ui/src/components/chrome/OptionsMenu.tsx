@@ -23,7 +23,7 @@ function optionsTitle(augOff: boolean, includeOverkill: boolean): string {
 function DeathCutoffInput() {
   const deathCutoff = useApp((s) => s.deathCutoff);
   const cutoffMs = useApp((s) => (s.overviewCutoff === s.deathCutoff ? (s.overview?.timeline.cutoffMs ?? null) : null));
-  const field = useDeathCutoffDraft();
+  const { props: field } = useDeathCutoffDraft();
   const hint =
     deathCutoff !== null && cutoffMs !== null
       ? t('options.deathCutoffHint', { nth: formatOrdinal(deathCutoff), time: formatEventTimeTenths(cutoffMs) })
