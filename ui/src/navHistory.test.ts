@@ -59,6 +59,19 @@ async function travel(move: () => void) {
   await vi.waitFor(() => expect(useApp.getState().fightLoading || useApp.getState().reportLoading).toBe(false));
 }
 
+/** Moves through the history without waiting for the restore. */
+async function pop(move: () => void) {
+  const popped = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+  move();
+  await popped;
+}
+
+function deferred() {
+  let resolve: (value: unknown) => void = () => {};
+  const promise = new Promise((res) => (resolve = res));
+  return { promise, resolve };
+}
+
 describe('back and forward', () => {
   it('adds a step for each page change and none for filter, range or option changes', async () => {
     const start = history.length;
@@ -156,6 +169,45 @@ describe('back and forward', () => {
 
     await travel(() => history.back());
     expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 1 });
+  });
+
+  it('back over a pull switch brings back the death cutoff the earlier pull had', async () => {
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().setDeathCutoff(3);
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    await useApp.getState().setDeathCutoff(5);
+
+    await travel(() => history.back());
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 1 }, deathCutoff: 3 });
+  });
+
+  it('a switch while a restored pull loads cuts the forward steps', async () => {
+    await useApp.getState().openFight(1);
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 3 });
+    vi.mocked(api.quickOverview).mockReturnValueOnce(new Promise<never>(() => {}));
+    await pop(() => history.back());
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 4 });
+    await travel(() => history.back());
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 2 });
+  });
+
+  it('a second back while the first restore still loads ends on the second page', async () => {
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().openComparison(2);
+    await useApp.getState().setAttribution('augmented');
+    const report = deferred();
+    vi.mocked(api.damageDoneReport).mockReturnValueOnce(report.promise as ReturnType<typeof api.damageDoneReport>);
+
+    await pop(() => history.back());
+    await pop(() => history.back());
+    report.resolve(damageReportFixture);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(useApp.getState()).toMatchObject({ tab: 'overview', comparison: null });
+    expect(history.state).toMatchObject({ tab: 'overview' });
   });
 
   it('closing a comparison reached by forward shows the report again', async () => {

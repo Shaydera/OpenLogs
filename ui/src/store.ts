@@ -247,11 +247,14 @@ export interface Nav {
   details: Detail[];
   detailOrigin: FightTab | null;
   comparison: { a: number; b: number } | null;
+  /** Kept with the step but no step of their own: Back over a pull switch brings back the earlier pull's. */
+  reportView: ReportView;
+  deathCutoff: number | null;
 }
 
-export function navOf(state: Pick<State, 'log' | 'view' | 'tab' | 'details' | 'detailOrigin' | 'comparison'>): Nav {
-  const { log, view, tab, details, detailOrigin, comparison } = state;
-  return { logId: log?.id ?? null, view, tab, details, detailOrigin, comparison: comparison && { a: comparison.a, b: comparison.b } };
+export function navOf(state: Pick<State, 'log' | 'view' | 'tab' | 'details' | 'detailOrigin' | 'comparison' | 'reportView' | 'deathCutoff'>): Nav {
+  const { log, view, tab, details, detailOrigin, comparison, reportView, deathCutoff } = state;
+  return { logId: log?.id ?? null, view, tab, details, detailOrigin, comparison: comparison && { a: comparison.a, b: comparison.b }, reportView, deathCutoff };
 }
 
 const sameView = (a: View, b: View) => JSON.stringify(a) === JSON.stringify(b);
@@ -654,6 +657,10 @@ type SetOverviewOptions = Pick<ReportFilter, 'includeOverkill' | 'deathCutoff'>;
 const sameOverviewOptions = (a: SetOverviewOptions, b: SetOverviewOptions) => a.includeOverkill === b.includeOverkill && a.deathCutoff === b.deathCutoff;
 /** The options of the set overview shown, or of the first one being read. */
 let setOverviewShown: SetOverviewOptions | null = null;
+/** The pull load a switch started: a switch overtaking it replaces its step, one overtaking any other load adds a step. */
+let switchRequest = 0;
+/** The latest history restore; an older one stops at its next await. */
+let navRequest = 0;
 /** The roster the detail stack's player ids belong to while `overview` is empty; `null` while a restored stack's pull loads. */
 let detailRoster: PlayerRef[] | null = null;
 interface SetCache {
@@ -722,7 +729,7 @@ function carriedPage(shown: State, view: View, carry: ViewCarry): Partial<State>
     reportView: view.kind === 'set' ? 'table' : shown.reportView,
     deathCutoff: cutoffOffered(target) ? shown.deathCutoff : null,
     focusRequest: null,
-    ...(keepsDetails ? { details: shown.details, detailOrigin: shown.detailOrigin } : {}),
+    ...(keepsDetails ? { details: shown.details, detailOrigin: shown.detailOrigin !== null && tabOffered(target, shown.detailOrigin) ? shown.detailOrigin : null } : {}),
     ...(carry === 'live' ? { navReplace: true } : {}),
   };
 }
@@ -1511,8 +1518,9 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     if (!log || sameView(view, shown)) return;
     if (overview) detailRoster = overview.players;
     const from = detailRoster ?? [];
-    // A pull still loading has not corrected its step yet: this one takes its place.
-    const request = startFightLoad(set, get, view, 'page', fightLoading ? { navReplace: true } : {});
+    // A switched pull still loading has not corrected its step yet: this one takes its place.
+    const request = startFightLoad(set, get, view, 'page', fightLoading && switchRequest === fightRequest ? { navReplace: true } : {});
+    switchRequest = request;
     const current = () => request === fightRequest;
     if (view.kind === 'set') {
       await settleFightLoad(set, request, () => readSetOverview(set, log.id, view.set, reportFilter(get()), current));
@@ -1530,15 +1538,16 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     }
     if (!current() || !get().overview) return;
     await loadReport(get, set);
-    const { details, reportError } = get();
-    // An enemy page names its enemy; a pull without it has no such page, so the tab shows instead.
-    if (current() && reportError !== null && details.at(-1)?.kind === 'target') {
+    const top = get().details.at(-1);
+    // The engine's answer for a pull without that enemy (reports.rs): the tab shows instead; other errors stay.
+    if (current() && top?.kind === 'target' && get().reportError?.includes(`No enemy named ${top.name} in this pull`)) {
       set({ ...tabPage(get()), reportError: null, navReplace: true });
       await loadReport(get, set);
     }
   },
 
   async restoreNav(nav) {
+    const restore = ++navRequest;
     const { log, view, comparison } = get();
     if (!log || nav.logId !== log.id || nav.view.kind === 'start') {
       showPullList(set, get, true);
@@ -1549,8 +1558,9 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     if (!sameView(nav.view, view)) {
       const shown = nav.view;
       detailRoster = null;
-      // Back over a pull switch keeps what the switch kept: the report view and the death cutoff.
-      const request = startFightLoad(set, get, shown, 'page', { ...page, focusRequest: nav.details.length > 0 ? 'page' : 'fight' });
+      const target = { log, view: shown };
+      const kept = { reportView: shown.kind === 'set' ? 'table' : nav.reportView, deathCutoff: cutoffOffered(target) ? nav.deathCutoff : null } as const;
+      const request = startFightLoad(set, get, shown, 'page', { ...page, ...kept, focusRequest: nav.details.length > 0 ? 'page' : 'fight' });
       const current = () => request === fightRequest;
       await settleFightLoad(set, request, async () =>
         shown.kind === 'set'
@@ -1560,6 +1570,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
       if (!current() || !get().overview) return;
     } else {
       if (comparison && !nav.comparison) await hideComparison(get, set, true);
+      if (restore !== navRequest) return;
       set({ ...page, report: null, breakdown: null, events: null, timeline: null, reportError: null, focusRequest });
     }
     const opensComparison = nav.comparison !== null && JSON.stringify(navOf(get()).comparison) !== JSON.stringify(nav.comparison);

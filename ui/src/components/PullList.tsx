@@ -225,21 +225,21 @@ function TrashRow({ pull, onOpen, shown }: { pull: CombatPullView; onOpen: (figh
   );
 }
 
-/** Two or more combat pulls between two boss pulls of a run, folded into one row that opens to list them. */
-function TrashFold({ pulls, onOpen, shown }: { pulls: CombatPullView[]; onOpen: (fightIndex: number) => void; shown?: OpenView | null }) {
+/** A fold of pulls, open from the start when it holds the pull shown: its state, list id and toggle button props. */
+function usePullFold(pulls: CombatPullView[], shown: OpenView | null | undefined) {
   const [open, setOpen] = useState(() => pulls.some((pull) => shown?.kind === 'fight' && shown.fightIndex === pull.index));
   const listId = useId();
+  const toggle = { 'aria-expanded': open, 'aria-controls': open ? listId : undefined, onClick: () => setOpen(!open) };
+  return { open, listId, toggle };
+}
+
+/** Two or more combat pulls between two boss pulls of a run, folded into one row that opens to list them. */
+function TrashFold({ pulls, onOpen, shown }: { pulls: CombatPullView[]; onOpen: (fightIndex: number) => void; shown?: OpenView | null }) {
+  const { open, listId, toggle } = usePullFold(pulls, shown);
   const label = t('runs.combatPulls', { count: pulls.length });
   return (
     <>
-      <button
-        type="button"
-        className="pull pull-trash pull-fold"
-        aria-label={label}
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
-        onClick={() => setOpen(!open)}
-      >
+      <button type="button" className="pull pull-trash pull-fold" aria-label={label} {...toggle}>
         <span />
         <span />
         <span />
@@ -374,11 +374,10 @@ export function PullSections({ fights, hideAborted, onOpen, onOpenSet, shown = n
 }
 
 function CombatFold({ pulls, onOpen, shown }: { pulls: CombatPullView[]; onOpen: (fightIndex: number) => void; shown: OpenView | null }) {
-  const [open, setOpen] = useState(() => pulls.some((pull) => shown?.kind === 'fight' && shown.fightIndex === pull.index));
-  const listId = useId();
+  const { open, listId, toggle } = usePullFold(pulls, shown);
   return (
     <>
-      <button type="button" className="combat-fold" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" className="combat-fold" {...toggle}>
         <Chevron open={open} />
         <span>{t('combat.title')}</span>
         <span className="num text-muted">{formatInteger(pulls.length)}</span>

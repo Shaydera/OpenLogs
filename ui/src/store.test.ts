@@ -22,7 +22,7 @@ import {
 } from './test/reportFixtures';
 import { eventsPageFixture, timelineFixture } from './test/viewFixtures';
 import { currentDataGame } from './currentGame';
-import { type FightTab, initialState, navOf, useApp } from './store';
+import { type FightTab, initialState, navOf, tabOffered, useApp } from './store';
 
 const playerOverviewStub = { player: playerDetailFixture.player, roster: playerDetailFixture.roster } as PlayerOverview;
 
@@ -284,6 +284,29 @@ describe('switching pulls', () => {
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
     expect(useApp.getState()).toMatchObject({ tab: 'damage', details: [], reportError: null, report: { tab: 'damage' } });
     expect(api.damageDoneReport).toHaveBeenLastCalledWith(LOG.id, 2, WHOLE_PULL);
+  });
+
+  it('keeps an enemy page whose report fails for another reason', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().openTarget(ENEMY);
+    vi.mocked(api.targetDetail).mockRejectedValueOnce(new Error('The log could not be read'));
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState()).toMatchObject({ details: [{ kind: 'target', name: ENEMY }], reportError: 'Error: The log could not be read' });
+  });
+
+  it('closing a player page opened from the replay ends on a tab the new pull offers', async () => {
+    const pull = (index: number, run: FightRow['run']) => ({ index, name: 'Boss', run, runIndex: null, combat: null }) as unknown as FightRow;
+    const WITH_RUN: LogView = { ...LOG, fights: [pull(1, null), pull(2, { key: null, instanceId: 230, killedBosses: 0, running: false, provisional: false })] };
+    vi.mocked(api.openLog).mockResolvedValue(WITH_RUN);
+    await openPull();
+    await useApp.getState().setTab('replay');
+    await useApp.getState().openPlayer(2);
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+
+    await useApp.getState().closeDetail();
+    expect(tabOffered(useApp.getState(), useApp.getState().tab)).toBe(true);
   });
 
   it('a switch right after going back to another pull never shows another player', async () => {

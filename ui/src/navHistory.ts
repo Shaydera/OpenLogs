@@ -1,6 +1,7 @@
 import { type Nav, navOf, useApp } from './store';
 
 const sameNav = (a: Nav, b: Nav) => JSON.stringify(a) === JSON.stringify(b);
+const samePage = (a: Nav, b: Nav) => sameNav({ ...a, reportView: b.reportView, deathCutoff: b.deathCutoff }, b);
 
 const isNav = (value: unknown): value is Nav => typeof value === 'object' && value !== null && 'view' in value && 'tab' in value && 'details' in value;
 
@@ -26,10 +27,11 @@ export function startNavHistory(store = useApp, win: Window = window): () => voi
       if (state.navReplace) store.setState({ navReplace: false });
       return;
     }
-    if (leaving && sameNav(nav, leaving)) return;
+    if (leaving && samePage(nav, leaving)) return;
     leaving = null;
     if (sameNav(nav, written)) return;
-    win.history.pushState(nav, '');
+    if (samePage(nav, written)) win.history.replaceState(nav, '');
+    else win.history.pushState(nav, '');
     written = nav;
   });
 
