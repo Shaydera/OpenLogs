@@ -474,6 +474,14 @@ describe('detail stack', () => {
     expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, OPEN);
   });
 
+  it('shows the overview of the player whose ability page is shown', async () => {
+    await openPull();
+    await useApp.getState().openAbilityOf(3, 1001, 'damage');
+    await useApp.getState().setPlayerView('overview');
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 3, view: 'overview' }]);
+    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 3, WHOLE_PULL);
+  });
+
   it('opens players from Damage Taken in the damage view and forgets that origin on a tab change', async () => {
     await openPull();
     await useApp.getState().setTab('taken');
@@ -485,7 +493,7 @@ describe('detail stack', () => {
     await useApp.getState().closeDetail();
     expect(useApp.getState().tab).toBe('healing');
 
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().openPlayer(4, 'overview');
     await useApp.getState().setTab('overview');
     expect(useApp.getState().details).toEqual([]);
   });
