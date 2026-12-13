@@ -2,8 +2,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, WAGO_HOTFIXES_URL,
-    WAGO_LATEST_BUILDS_URL, download_forever_tables, merge_forever_item_hotfixes,
+    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, Retry,
+    WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL, download_forever_tables,
+    merge_forever_item_hotfixes,
 };
 
 const SPELL_MISC: &str =
@@ -37,6 +38,7 @@ struct FakeWago {
     latest_builds: &'static str,
     hotfix_pages: Vec<String>,
     failing_hotfix_requests: Mutex<usize>,
+    unanswered_hotfix_page: Option<usize>,
     asked: Mutex<Vec<String>>,
 }
 
@@ -46,6 +48,7 @@ impl FakeWago {
             latest_builds,
             hotfix_pages: Vec::new(),
             failing_hotfix_requests: Mutex::new(0),
+            unanswered_hotfix_page: None,
             asked: Mutex::new(Vec::new()),
         }
     }
@@ -56,16 +59,34 @@ impl FakeWago {
 
     fn hotfix_page(&self, url: &str) -> Result<Vec<u8>, FetchError> {
         let mut failing = self.failing_hotfix_requests.lock().unwrap();
-        if *failing > 0 {
-            *failing -= 1;
-            return Err(FetchError::Transport("connection reset".to_string()));
-        }
         let page = url
             .strip_prefix(&format!("{WAGO_HOTFIXES_URL}{HOTFIX_SEARCH}"))
-            .and_then(|page| page.parse::<usize>().ok())
+            .and_then(|page| page.parse::<usize>().ok());
+        if page.is_some() && page == self.unanswered_hotfix_page {
+            return Err(connection_reset(url));
+        }
+        if *failing > 0 {
+            *failing -= 1;
+            return Err(connection_reset(url));
+        }
+        let page = page
             .and_then(|page| self.hotfix_pages.get(page - 1))
-            .ok_or(FetchError::Status(404))?;
+            .ok_or_else(|| not_found(url))?;
         Ok(page.as_bytes().to_vec())
+    }
+}
+
+fn connection_reset(url: &str) -> FetchError {
+    FetchError::Transport {
+        url: url.to_string(),
+        message: "connection reset".to_string(),
+    }
+}
+
+fn not_found(url: &str) -> FetchError {
+    FetchError::Status {
+        url: url.to_string(),
+        code: 404,
     }
 }
 
@@ -92,7 +113,10 @@ fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
 fn crawl_until(deadline: Instant) -> HotfixCrawl {
     HotfixCrawl {
         deadline,
-        retry_wait: Duration::ZERO,
+        retry: Retry {
+            attempts: 3,
+            first_wait: Duration::ZERO,
+        },
     }
 }
 
@@ -130,7 +154,7 @@ impl Fetch for FakeWago {
             Some("ItemModifiedAppearance") => ITEM_MODIFIED_APPEARANCE,
             Some("ItemAppearance") => ITEM_APPEARANCE,
             Some("SpellItemEnchantment") => SPELL_ITEM_ENCHANTMENT,
-            _ => return Err(FetchError::Status(404)),
+            _ => return Err(not_found(url)),
         };
         Ok(body.as_bytes().to_vec())
     }
@@ -229,12 +253,60 @@ fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
             err,
             HotfixError::Page {
                 page: 1,
-                error: HotfixPageError::Fetch(FetchError::Transport(_))
+                error: HotfixPageError::Fetch(FetchError::Transport { .. })
             }
         ),
         "got {err}"
     );
     assert_eq!(tables.gear.items.get(1001).unwrap().name, "Bark Helm");
+    assert_eq!(tables.gear.items.get(1002), None);
+}
+
+#[test]
+fn a_long_hotfix_search_is_read_page_by_page_once() {
+    let mut wago = FakeWago::forever();
+    wago.hotfix_pages = (1..=12)
+        .map(|page| hotfix_page(12, &[(1002, page, &format!("Bark Boots {page}"))]))
+        .collect();
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap();
+
+    assert_eq!(tables.gear.items.get(1002).unwrap().name, "Bark Boots 12");
+    let mut pages: Vec<String> = wago
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|url| url.strip_prefix(&format!("{WAGO_HOTFIXES_URL}{HOTFIX_SEARCH}")))
+        .map(str::to_string)
+        .collect();
+    pages.sort_by_key(|page| page.parse::<u32>().unwrap());
+    let expected: Vec<String> = (1..=12).map(|page| page.to_string()).collect();
+    assert_eq!(pages, expected);
+}
+
+#[test]
+fn a_later_hotfix_page_that_never_answers_fails_the_crawl() {
+    let mut wago = FakeWago::forever();
+    wago.hotfix_pages = (0..12)
+        .map(|_| hotfix_page(12, &[(1002, 9, "Bark Boots")]))
+        .collect();
+    wago.unanswered_hotfix_page = Some(9);
+    let mut tables = download_forever_tables(&wago).unwrap();
+
+    let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
+
+    assert!(
+        matches!(
+            err,
+            HotfixError::Page {
+                page: 9,
+                error: HotfixPageError::Fetch(FetchError::Transport { .. })
+            }
+        ),
+        "got {err}"
+    );
     assert_eq!(tables.gear.items.get(1002), None);
 }
 
