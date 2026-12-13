@@ -64,9 +64,9 @@ export function CastsTab({ report }: { report: CastsReport }) {
   const selectedKey = useApp((s) => s.castsRow);
   const selectRow = useApp((s) => s.selectCastsRow);
   const select = useApp((s) => s.select);
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const inSet = useApp((s) => s.view.kind === 'set');
-  const openPlayerOf = inSet ? undefined : (player: number) => void openPlayer(player);
+  const openPlayerOf = inSet ? undefined : (player: number) => void focusPlayer(player);
   const roster = useMemo(
     () => new Map([...(overview ? playerIndex(overview) : []), ...rosterIndex(breakdown.roster)]),
     [overview, breakdown.roster],

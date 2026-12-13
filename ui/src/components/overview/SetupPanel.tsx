@@ -166,7 +166,7 @@ interface RowProps {
 }
 
 function PlayerRow({ player, row, game, common, tables }: RowProps) {
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const setup = row?.setup.kind === 'logged' ? row.setup : null;
   const color = classColor(player.classToken);
   const subline = game === 'forever' ? row?.className : player.specName;
@@ -177,7 +177,7 @@ function PlayerRow({ player, row, game, common, tables }: RowProps) {
         <div className="setup-player">
           <PlayerIcon player={player} size={PLAYER_ICON} />
           <span className="setup-player-text">
-            <button type="button" className="setup-name" style={{ color }} onClick={() => void openPlayer(player.actorId, 'overview')}>
+            <button type="button" className="setup-name" style={{ color }} onClick={() => void focusPlayer(player.actorId)}>
               {player.name}
             </button>
             {subline && <span className="setup-sub">{subline}</span>}

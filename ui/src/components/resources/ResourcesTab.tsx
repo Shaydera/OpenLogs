@@ -23,7 +23,7 @@ type UnitResources = ResourcesReport['units'][number];
 
 /** Players' (friendlies) or enemy units' power and health; one selected unit is the page. */
 export function ResourcesTab({ report }: { report: ResourcesReport }) {
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const scope = useApp((s) => s.scope);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
@@ -149,7 +149,7 @@ export function ResourcesTab({ report }: { report: ResourcesReport }) {
             <ReportPickers tab="resources" />
           </div>
           {selectedRef && (
-            <button type="button" className="link-accent" onClick={() => void openPlayer(selectedRef.actorId)}>
+            <button type="button" className="link-accent" onClick={() => void focusPlayer(selectedRef.actorId)}>
               {t('report.playerDetails')}
             </button>
           )}

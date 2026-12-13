@@ -14,7 +14,7 @@ beforeEach(() => {
     tab: 'damage',
     showOnly: vi.fn(async () => {}),
     clearFilters: vi.fn(async () => {}),
-    openPlayer: vi.fn(async () => {}),
+    focusPlayer: vi.fn(async () => {}),
   });
 });
 
@@ -29,7 +29,7 @@ describe('BreakdownPanel', () => {
     await userEvent.click(within(side).getByRole('button', { name: 'Show only Wendel' }));
     expect(useApp.getState().showOnly).toHaveBeenCalledWith('source', expect.objectContaining({ name: 'Wendel' }));
     await userEvent.click(within(side).getByRole('button', { name: 'Open player details' }));
-    expect(useApp.getState().openPlayer).toHaveBeenCalledWith(3);
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledWith(3);
   });
 
   it('offers to clear the filters when nothing matches them, and says the range has nothing without filters', async () => {
@@ -93,12 +93,12 @@ describe('BreakdownPanel', () => {
     render(<BreakdownPanel tab="damage" breakdown={breakdownFixture} title="Damage Done" unit="DPS" />);
     const [wendel, speronis] = within(screen.getByRole('group', { name: 'Damage Done rows' })).getAllByRole('button');
     await userEvent.click(within(speronis).getByText('Speronis'));
-    expect(useApp.getState().openPlayer).toHaveBeenCalledWith(5);
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledWith(5);
     expect(useApp.getState().showOnly).not.toHaveBeenCalled();
     expect(wendel).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(within(speronis).getByText('100.00k'));
     expect(speronis).toHaveAttribute('aria-pressed', 'true');
-    expect(useApp.getState().openPlayer).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledTimes(1);
   });
 
   it("narrows to a player from the name in a pull set, which has no player pages", async () => {
@@ -108,7 +108,7 @@ describe('BreakdownPanel', () => {
     await userEvent.click(within(speronis).getByText('Speronis'));
     expect(useApp.getState().showOnly).toHaveBeenCalledWith('source', expect.objectContaining({ name: 'Speronis' }));
     expect(within(screen.getByRole('complementary')).queryByRole('button', { name: 'Open player details' })).toBeNull();
-    expect(useApp.getState().openPlayer).not.toHaveBeenCalled();
+    expect(useApp.getState().focusPlayer).not.toHaveBeenCalled();
   });
 
   it('names the pets behind a pet ability row and narrows to the ability and those pets', async () => {

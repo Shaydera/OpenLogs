@@ -14,7 +14,7 @@ import { hitSource, recapCallout, recapPlot } from './recapModel';
 
 /** `pull` names a set's pull; the player's page is not offered there. */
 export function RecapPanel({ recap, report, pull = null }: { recap: DeathRecap; report: DeathsReport; pull?: PullView | null }) {
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const openReplayAt = useApp((s) => s.openReplayAt);
   const withReplay = useApp(replayOffered);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -51,7 +51,7 @@ export function RecapPanel({ recap, report, pull = null }: { recap: DeathRecap; 
             {pull ? (
               <span style={{ color: colour }}>{name}</span>
             ) : (
-              <button type="button" className="recap-name" style={{ color: colour }} onClick={() => void openPlayer(recap.player)}>
+              <button type="button" className="recap-name" style={{ color: colour }} onClick={() => void focusPlayer(recap.player)}>
                 {name}
               </button>
             )}{' '}

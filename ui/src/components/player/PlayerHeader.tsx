@@ -18,19 +18,15 @@ const VIEWS = [
 export function PlayerHeader({ detail, view }: { detail: PlayerDetail | PlayerOverview; view: PlayerView }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useFocusRequest('page', () => titleRef.current);
-  const closeDetail = useApp((s) => s.closeDetail);
-  const openPlayer = useApp((s) => s.openPlayer);
-  const setPlayerView = useApp((s) => s.setPlayerView);
-  const back = useApp((s) => s.back);
-  // Opened on top of an enemy page: go back to it instead of closing every page.
-  const nested = useApp((s) => s.details.length > 1);
+  const focusPlayer = useApp((s) => s.focusPlayer);
+  const setTab = useApp((s) => s.setTab);
   const player = detail.player;
   const name = player.name;
   const color = classColor(player.classToken);
   return (
     <section className="dhead">
-      <button type="button" className="accent-link" onClick={() => void (nested ? back() : closeDetail())}>
-        {t(nested ? 'detail.back' : 'player.back')}
+      <button type="button" className="accent-link" onClick={() => void focusPlayer(null)}>
+        {t('player.back')}
       </button>
       {player.classId !== null && (
         <GameIcon name={name} icon={classIcon(player.classId)} large ring={`color-mix(in srgb, ${color} 50%, var(--bg))`} />
@@ -63,7 +59,7 @@ export function PlayerHeader({ detail, view }: { detail: PlayerDetail | PlayerOv
             type="button"
             className={option.view === view ? 'on' : undefined}
             aria-pressed={option.view === view}
-            onClick={() => void setPlayerView(option.view)}
+            onClick={() => void setTab(option.view)}
           >
             {t(option.label)}
           </button>
@@ -71,7 +67,7 @@ export function PlayerHeader({ detail, view }: { detail: PlayerDetail | PlayerOv
       </div>
       <label className="dhead-switch">
         {t('player.switch')}
-        <select className="dhead-select" value={player.actorId} onChange={(event) => void (view === 'overview' ? openPlayer(Number(event.target.value), 'overview') : openPlayer(Number(event.target.value)))}>
+        <select className="dhead-select" value={player.actorId} onChange={(event) => void focusPlayer(Number(event.target.value))}>
           {/* Players without a spec are only named on the page; the page's own player always stays selectable. */}
           {detail.roster
             .filter((entry) => entry.specId !== null || entry.actorId === player.actorId)

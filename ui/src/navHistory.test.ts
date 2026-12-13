@@ -3,7 +3,7 @@ import { api } from './api/client';
 import type { ChosenLog } from './api/logSource';
 import type { LogView } from './api/types';
 import { startNavHistory } from './navHistory';
-import { initialState, useApp } from './store';
+import { focusedPlayer, initialState, useApp } from './store';
 import { comparisonFixture } from './test/compareFixture';
 import { overviewFixture } from './test/overviewFixture';
 import { abilityDetailFixture, damageReportFixture, breakdownFixture, playerDetailFixture } from './test/reportFixtures';
@@ -77,22 +77,23 @@ describe('back and forward', () => {
     const start = history.length;
     await useApp.getState().openFight(1);
     await useApp.getState().setTab('damage');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().focusPlayer(2);
     await useApp.getState().select('target', { kind: 'player', actorId: 3 });
     await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
     await useApp.getState().setIncludeOverkill(true);
     expect(history.length - start).toBe(3);
   });
 
-  it('back restores the tab and page within a pull, forward returns', async () => {
+  it('back restores the tab and focus within a pull, forward returns', async () => {
     await useApp.getState().openFight(1);
     await useApp.getState().setTab('damage');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().focusPlayer(2);
 
     await travel(() => history.back());
     expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 1 }, tab: 'damage', details: [] });
+    expect(focusedPlayer(useApp.getState())).toBeNull();
     await travel(() => history.forward());
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
+    expect(focusedPlayer(useApp.getState())).toBe(2);
     expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'damage', expect.anything(), expect.anything());
   });
 
@@ -137,13 +138,14 @@ describe('back and forward', () => {
   it('an ability page is one step and back returns to the player page', async () => {
     await useApp.getState().openFight(1);
     await useApp.getState().setTab('damage');
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().focusPlayer(4);
     const start = history.length;
     await useApp.getState().openAbility(abilityDetailFixture.spellId, null);
     expect(history.length - start).toBe(1);
 
     await travel(() => history.back());
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 4 }]);
+    expect(useApp.getState().details).toEqual([]);
+    expect(focusedPlayer(useApp.getState())).toBe(4);
   });
 
   it('back across a pull switch keeps the report view and death cutoff the switch kept', async () => {

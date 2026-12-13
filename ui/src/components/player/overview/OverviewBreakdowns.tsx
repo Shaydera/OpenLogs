@@ -45,7 +45,6 @@ function PanelLink({ label, onClick }: { label: MessageKey; onClick: () => void 
 }
 
 export function OverviewBreakdowns({ overview }: { overview: PlayerOverview }) {
-  const setPlayerView = useApp((s) => s.setPlayerView);
   const setTab = useApp((s) => s.setTab);
   const openTab = (tab: FightTab) => () => void setTab(tab);
   const { spells } = overview;
@@ -56,7 +55,7 @@ export function OverviewBreakdowns({ overview }: { overview: PlayerOverview }) {
         <Panel
           title={t('tabs.damageDone')}
           count={formatAmount(overview.damage.total)}
-          link={<PanelLink label="setup.damageLink" onClick={() => void setPlayerView('damage')} />}
+          link={<PanelLink label="setup.damageLink" onClick={openTab('damage')} />}
         >
           <SpellList
             lines={overview.damage.rows.map(abilityLine(spells))}
@@ -70,7 +69,7 @@ export function OverviewBreakdowns({ overview }: { overview: PlayerOverview }) {
         <Panel
           title={t('tabs.healing')}
           count={formatAmount(overview.healing.total)}
-          link={<PanelLink label="setup.healingLink" onClick={() => void setPlayerView('healing')} />}
+          link={<PanelLink label="setup.healingLink" onClick={openTab('healing')} />}
         >
           <SpellList
             lines={overview.healing.rows.map(abilityLine(spells))}

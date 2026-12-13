@@ -8,11 +8,11 @@ import { ResourcesTab } from './ResourcesTab';
 
 vi.mock('../../api/client', () => ({ api: {} }));
 
-const openPlayer = vi.fn(async () => {});
+const focusPlayer = vi.fn(async () => {});
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), tab: 'resources', openPlayer, filterOptions: vi.fn(async () => []) });
-  openPlayer.mockClear();
+  useApp.setState({ ...initialState(), tab: 'resources', focusPlayer, filterOptions: vi.fn(async () => []) });
+  focusPlayer.mockClear();
 });
 
 describe('ResourcesTab', () => {
@@ -24,7 +24,7 @@ describe('ResourcesTab', () => {
     expect(within(mana).getByRole('group', { name: 'Mana key figures' })).toHaveTextContent('Average82.50%Minimum50.00%Time at cap10.0 sGained50.00kWasted10.00k');
     expect(within(within(mana).getByRole('table', { name: 'Gains of Mana' })).getAllByRole('row')[1]).toHaveTextContent('Evocation50.00k10.00k');
     await userEvent.click(screen.getByRole('button', { name: 'Player details →' }));
-    expect(openPlayer).toHaveBeenCalledWith(4);
+    expect(focusPlayer).toHaveBeenCalledWith(4);
     await userEvent.click(rows[1]);
     expect(screen.getByRole('heading', { level: 2, name: 'Wendel · resources' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Rage: average 16.70%' })).toBeInTheDocument();

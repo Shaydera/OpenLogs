@@ -1,9 +1,9 @@
-import type { Detail, FightRow, LogView, PlayerRef, PullSet, QuickOverview } from '../../api/types';
+import type { Detail, FightRow, LogView, PullSet, QuickOverview } from '../../api/types';
 import { formatDuration } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { combatName, isCombatPull, moreEnemies, pullNumber, pullStatus, runBadge, runStatus } from '../../pulls/groupPulls';
 import type { FightTab, ReportData } from '../../store';
-import { playerIndex, spellName } from '../overview/players';
+import { spellName } from '../overview/players';
 import { setIdentity } from './fightMeta';
 import { tabLabel } from './fightTabs';
 
@@ -54,18 +54,9 @@ function resultLabel(row: FightRow): string {
 
 /** One level per detail page; an enemy sits under a plain "Enemies" level. */
 function detailLevels(details: Detail[], overview: QuickOverview | null, report: ReportData | null): Level[] {
-  const roster = overview ? playerIndex(overview) : new Map<number, PlayerRef>();
-  const playerName = (id: number) => {
-    const loadedPlayer = report?.tab === 'player' || report?.tab === 'playerOverview' ? report.data.player : null;
-    const loaded = loadedPlayer?.actorId === id ? loadedPlayer.name : null;
-    const name = roster.get(id)?.name ?? loaded;
-    return name === null ? t('report.unknownPlayer') : name;
-  };
   return details.flatMap((detail, depth): Level[] => {
     const action: CrumbAction = { kind: 'detail', depth };
     switch (detail.kind) {
-      case 'player':
-        return [{ label: playerName(detail.player), action }];
       case 'ability': {
         // Melee (spell 0) has an empty spell name: it falls through to "Melee".
         const loaded = report?.tab === 'ability' && report.data.spellId === detail.spellId ? report.data.spellName || null : null;

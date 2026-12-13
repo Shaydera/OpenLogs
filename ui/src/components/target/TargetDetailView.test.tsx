@@ -8,11 +8,11 @@ import { TargetDetailView } from './TargetDetailView';
 vi.mock('../../api/client', () => ({ api: {} }));
 
 const openTarget = vi.fn(async () => {});
-const openPlayer = vi.fn(async () => {});
+const focusPlayer = vi.fn(async () => {});
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), openTarget, openPlayer });
-  [openTarget, openPlayer].forEach((fn) => fn.mockClear());
+  useApp.setState({ ...initialState(), openTarget, focusPlayer });
+  [openTarget, focusPlayer].forEach((fn) => fn.mockClear());
 });
 
 describe('TargetDetailView', () => {
@@ -24,6 +24,6 @@ describe('TargetDetailView', () => {
     await userEvent.click(enemies[2]);
     expect(openTarget).toHaveBeenCalledWith('Gore Rattle');
     await userEvent.click(screen.getByRole('button', { name: 'Faelan' }));
-    expect(openPlayer).toHaveBeenCalledWith(4);
+    expect(focusPlayer).toHaveBeenCalledWith(4);
   });
 });

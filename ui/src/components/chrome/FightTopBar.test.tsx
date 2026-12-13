@@ -33,14 +33,14 @@ describe('fight top bar', () => {
     useApp.setState({
       tab: 'damage',
       details: [
-        { kind: 'player', player: 4 },
+        { kind: 'target', name: 'Blightscale Rawling' },
         { kind: 'ability', player: 4, spellId: 44425, pet: null },
       ],
       report: { tab: 'ability', data: abilityDetailFixture },
     });
     render(<FightTopBar row={KILL} />);
     expect(screen.getByText('Arcane Barrage')).toHaveAttribute('aria-current', 'page');
-    await userEvent.click(screen.getByRole('button', { name: 'Faelan' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Blightscale Rawling' }));
     expect(showDetailAt).toHaveBeenCalledWith(0);
     await userEvent.click(screen.getByRole('button', { name: 'OpenLogs – all pulls' }));
     await userEvent.click(screen.getByRole('button', { name: FILE }));
@@ -50,10 +50,7 @@ describe('fight top bar', () => {
   it('names the active range on a detail page and clears it with ×', async () => {
     useApp.setState({
       tab: 'damage',
-      details: [
-        { kind: 'player', player: 4 },
-        { kind: 'ability', player: 4, spellId: 44425, pet: null, spellName: 'Arcane Barrage' },
-      ],
+      details: [{ kind: 'ability', player: 4, spellId: 44425, pet: null, spellName: 'Arcane Barrage' }],
       range: { startMs: 130_000, endMs: 220_000 },
     });
     render(<FightTopBar row={KILL} />);

@@ -44,12 +44,12 @@ beforeEach(() => {
 
 describe('SetupPanel', () => {
   it('opens the player overview from a name', async () => {
-    const openPlayer = vi.fn().mockResolvedValue(undefined);
-    useApp.setState({ openPlayer });
+    const focusPlayer = vi.fn().mockResolvedValue(undefined);
+    useApp.setState({ focusPlayer });
     vi.mocked(api.setupTable).mockResolvedValue({ rows: [1, 2, 3, 4].map(logged) });
     render(<SetupPanel logId="log" fightIndex={0} whole={overviewFixture} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Faelan' }));
-    expect(openPlayer).toHaveBeenCalledWith(4, 'overview');
+    expect(focusPlayer).toHaveBeenCalledWith(4);
   });
 
   it('keeps a roster player without a logged setup', async () => {

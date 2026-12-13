@@ -8,14 +8,14 @@ import { CastsTab } from './CastsTab';
 
 vi.mock('../../api/client', () => ({ api: {} }));
 
-const openPlayer = vi.fn(async () => {});
+const focusPlayer = vi.fn(async () => {});
 const openAbilityOf = vi.fn(async () => {});
 const select = vi.fn(async () => {});
 
 beforeEach(() => {
   localStorage.clear();
-  useApp.setState({ ...initialState(), tab: 'casts', openPlayer, openAbilityOf, select, filterOptions: vi.fn(async () => []) });
-  openPlayer.mockClear();
+  useApp.setState({ ...initialState(), tab: 'casts', focusPlayer, openAbilityOf, select, filterOptions: vi.fn(async () => []) });
+  focusPlayer.mockClear();
   openAbilityOf.mockClear();
   select.mockClear();
 });
@@ -37,11 +37,11 @@ describe('CastsTab', () => {
     expect(openAbilityOf).toHaveBeenCalledWith(2, 774, 'healing');
     expect(screen.queryByRole('button', { name: 'Regrowth' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open player details' }));
-    expect(openPlayer).toHaveBeenCalledWith(2);
+    expect(focusPlayer).toHaveBeenCalledWith(2);
     await userEvent.click(screen.getByRole('button', { name: 'Show only Pyrrin' }));
     expect(select).toHaveBeenCalledWith('source', { kind: 'player', actorId: 2 });
     await userEvent.click(within(list()).getByText('Faelan'));
-    expect(openPlayer).toHaveBeenLastCalledWith(4);
+    expect(focusPlayer).toHaveBeenLastCalledWith(4);
     expect(within(list()).getByRole('button', { name: /Pyrrin/ })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -71,7 +71,7 @@ describe('CastsTab', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Pyrrin · spell casts' })).toBeInTheDocument();
     expect(spellRows('Pyrrin').map((row) => cells(row)[1])).toEqual(['Rejuvenation', 'Regrowth']);
     await userEvent.click(screen.getByRole('button', { name: 'Player details →' }));
-    expect(openPlayer).toHaveBeenCalledWith(2);
+    expect(focusPlayer).toHaveBeenCalledWith(2);
   });
 
   it('lists who cast a selected ability, without a spell table', () => {

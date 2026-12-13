@@ -140,9 +140,9 @@ describe('FightView', () => {
 
   it('offers a way back when a detail page fails', async () => {
     const back = vi.fn(async () => {});
-    useApp.setState({ overview: overviewFixture, tab: 'damage', details: [{ kind: 'player', player: 99 }], reportError: 'Actor 99 is not a player of this pull', back });
+    useApp.setState({ overview: overviewFixture, tab: 'damage', details: [{ kind: 'target', name: 'Blightscale Rawling' }], reportError: 'The log could not be read', back });
     render(<FightView />);
-    expect(screen.getByText('The report could not be calculated: Actor 99 is not a player of this pull')).toBeInTheDocument();
+    expect(screen.getByText('The report could not be calculated: The log could not be read')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(back).toHaveBeenCalled();
   });

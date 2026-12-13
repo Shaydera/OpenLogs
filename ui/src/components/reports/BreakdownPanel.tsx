@@ -79,7 +79,7 @@ export function BreakdownPanel(props: Props) {
   const grid = extraGrid(columns);
   const scope = useApp((s) => s.scope);
   const showOnly = useApp((s) => s.showOnly);
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const hasPlayerPages = useApp((s) => s.view.kind !== 'set');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [splitDimension, setSplitDimension] = useState<Dimension | null>(null);
@@ -94,7 +94,7 @@ export function BreakdownPanel(props: Props) {
   const narrowTo = (row: BreakdownRow) => void showOnly(breakdown.group, row);
   const nameAction = (row: BreakdownRow) => {
     const player = playerPageOf(row);
-    if (player !== null) return () => void openPlayer(player);
+    if (player !== null) return () => void focusPlayer(player);
     return narrowable(row) ? () => narrowTo(row) : undefined;
   };
 
@@ -248,7 +248,7 @@ export function BreakdownPanel(props: Props) {
           </div>
           <SideActions
             showOnlyLabel={showOnlyLabel(selected)}
-            onOpenPlayer={selectedPlayer !== null ? () => void openPlayer(selectedPlayer) : undefined}
+            onOpenPlayer={selectedPlayer !== null ? () => void focusPlayer(selectedPlayer) : undefined}
             onShowOnly={narrowable(selected) ? () => narrowTo(selected) : undefined}
           />
           {splits.length > 1 && (
