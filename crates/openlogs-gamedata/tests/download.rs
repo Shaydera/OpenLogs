@@ -2,9 +2,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, Retry,
-    WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL, download_forever_tables,
-    merge_forever_item_hotfixes,
+    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, RETAIL_PRODUCT,
+    Retry, WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL, download_forever_tables,
+    download_spell_classes, latest_build, merge_forever_item_hotfixes,
 };
 
 const SPELL_MISC: &str =
@@ -54,7 +54,9 @@ impl FakeWago {
     }
 
     fn forever() -> Self {
-        Self::new(r#"{"wow":{"version":"12.1.5.70961"},"wowf":{"version":"1.60.1.70959"}}"#)
+        Self::new(
+            r#"{"wow":{"version":"12.1.5.70961"},"wowxptr":{"version":"12.2.0.70990"},"wowf":{"version":"1.60.1.70959"}}"#,
+        )
     }
 
     fn hotfix_page(&self, url: &str) -> Result<Vec<u8>, FetchError> {
@@ -133,6 +135,13 @@ impl Fetch for FakeWago {
         let table = url
             .strip_prefix("https://wago.tools/db2/")
             .and_then(|rest| rest.split('/').next());
+        // Like the site, which then answers from its newest build of any product, a PTR here.
+        if table.is_some() && !url.contains("?build=") {
+            return Err(FetchError::Status {
+                url: url.to_string(),
+                code: 400,
+            });
+        }
         let body = match table {
             None if url == WAGO_LATEST_BUILDS_URL => self.latest_builds,
             Some("SpellMisc") => SPELL_MISC,
@@ -192,6 +201,17 @@ fn forever_tables_come_from_the_latest_forever_build() {
     for url in tables_asked {
         assert!(url.ends_with("/csv?build=1.60.1.70959"), "asked {url}");
     }
+}
+
+#[test]
+fn retail_tables_come_from_the_live_build_while_a_newer_ptr_is_listed() {
+    let wago = FakeWago::forever();
+
+    let build = latest_build(&wago, RETAIL_PRODUCT).unwrap();
+    let classes = download_spell_classes(&wago, &build).unwrap();
+
+    assert_eq!(build, "12.1.5.70961");
+    assert!(classes.is_class_spell(5487));
 }
 
 #[test]
