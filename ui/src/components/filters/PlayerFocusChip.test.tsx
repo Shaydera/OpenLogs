@@ -20,12 +20,14 @@ beforeEach(() => {
 });
 
 describe('PlayerFocusChip', () => {
-  it('the chip names the focused player and clears with ×', async () => {
+  it('the chip names the focused player and clears with ×, closing an open menu', async () => {
     render(<PlayerFocusChip />);
     expect(screen.getByText('Faelan')).toBeInTheDocument();
     expect(screen.getByText('Arcane Mage')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Switch player' }));
     await userEvent.click(screen.getByRole('button', { name: 'Show all players' }));
     expect(useApp.getState().focusPlayer).toHaveBeenCalledWith(null);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('keeps naming the focused player while a switched pull loads', () => {

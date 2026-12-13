@@ -250,7 +250,7 @@ function ReportView() {
     case 'target':
       return <TargetDetailView detail={report.data} />;
     case 'overview':
-      // The Overview tab renders `RangeOverview`, never this view.
+      // A pull's or range's overview renders in `RangeOverview`; a focused Overview loads `playerOverview`.
       return null;
   }
 }

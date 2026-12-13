@@ -32,6 +32,17 @@ describe('ViewLens', () => {
     }
   });
 
+  it('a pet on the own side keeps the plain filter, showing the pet', () => {
+    useApp.setState({
+      view: { kind: 'fight', fightIndex: 0 },
+      overview: overviewFixture,
+      tab: 'damage',
+      filters: { ...initialState().filters, own: [{ kind: 'pet', owner: 4, name: 'Water Elemental' }] },
+    });
+    render(<ViewLens />);
+    expect(screen.getByRole('button', { name: /Source.*Water Elemental/ })).toBeInTheDocument();
+  });
+
   it('viewed as enemies the lens keeps the plain filter', () => {
     useApp.setState({
       view: { kind: 'fight', fightIndex: 0 },

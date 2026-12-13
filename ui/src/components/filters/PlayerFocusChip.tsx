@@ -38,7 +38,7 @@ export function PlayerFocusChip() {
   };
   const clear = () => {
     void focusPlayer(null);
-    button.current?.focus();
+    close();
   };
 
   return (

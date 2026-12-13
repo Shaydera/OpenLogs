@@ -556,8 +556,18 @@ describe('player focus', () => {
     await useApp.getState().setTab('deaths');
     await useApp.getState().focusPlayer(FAELAN);
     await useApp.getState().focusPlayer(null);
-    expect(useApp.getState()).toMatchObject({ tab: 'deaths', filters: { own: [] } });
+    expect(useApp.getState()).toMatchObject({ tab: 'deaths', filters: { own: [] }, focusRequest: null });
     expect(api.deathsReport).toHaveBeenLastCalledWith(LOG.id, 1, WHOLE_PULL, OPEN);
+  });
+
+  it('focusing the player of the chosen death keeps that death', async () => {
+    await openPull();
+    await useApp.getState().setTab('deaths');
+    useApp.getState().selectDeath(FAELAN, 239_100);
+    await useApp.getState().focusPlayer(FAELAN);
+    expect(useApp.getState().focusDeath).toMatchObject({ player: FAELAN, t: 239_100 });
+    await useApp.getState().focusPlayer(2);
+    expect(useApp.getState().focusDeath).toBeNull();
   });
 
   it('a focus on Damage Done loads the player page, and in the timeline the narrowed key figures instead', async () => {
@@ -641,7 +651,7 @@ describe('player focus', () => {
     expect(useApp.getState().filters.other).toEqual([enemy]);
   });
 
-  it('opening an ability of another player focuses him', async () => {
+  it('opening an ability of another player focuses that player', async () => {
     await openPull();
     await useApp.getState().setTab('casts');
     await useApp.getState().openAbilityOf(FAELAN, 44425, 'damage');

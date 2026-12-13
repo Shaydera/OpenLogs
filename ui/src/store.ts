@@ -176,7 +176,7 @@ export function focusedPlayer(s: Pick<State, 'view' | 'comparison' | 'filters'>)
   return focusOffered(s) ? focusOf(s.filters) : null;
 }
 
-/** The focused player's own page shows: his overview on the Overview tab, his Damage Done or Healing page in the table view; no sub-page on top. */
+/** The focused player's own page shows: the player's overview on the Overview tab, Damage Done or Healing page in the table view; no sub-page on top. */
 export function playerViewShown(s: Pick<State, 'view' | 'comparison' | 'filters' | 'tab' | 'details' | 'reportView'>): boolean {
   if (focusedPlayer(s) === null || s.details.length > 0) return false;
   if (s.tab === 'overview') return true;
@@ -1718,10 +1718,11 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
       details: [],
       detailOrigin: null,
       eventsOffset: {},
-      focusDeath: null,
+      focusDeath: state.focusDeath?.player === player ? state.focusDeath : null,
       report: null, breakdown: null,
       reportError: null,
-      focusRequest: 'page',
+      // Showing all players again leaves keyboard focus on the control that asked for it.
+      focusRequest: player === null ? null : 'page',
     });
     await loadReport(get, set);
   },
@@ -1764,7 +1765,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   async openAbilityOf(player, spellId, tab) {
     const state = get();
     if (!focusOffered(state)) return;
-    // For the focused player Back walks back to where the link was; a newly focused one's Back shows his page of `tab`.
+    // For the focused player Back walks back to where the link was; a newly focused one's Back shows the player's page of `tab`.
     const focused = focusedPlayer(state) === player;
     set({
       tab,

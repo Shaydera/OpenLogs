@@ -158,6 +158,7 @@ describe('FightView', () => {
     });
     render(<FightView />);
     expect(screen.getByRole('heading', { level: 1, name: 'Faelan' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Time range' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull();
   });
 
