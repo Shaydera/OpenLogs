@@ -45,7 +45,7 @@ enum Command {
         /// Directory the app serves as `game-data/`, e.g. `ui/public/game-data`.
         out_dir: PathBuf,
         /// Name Forever items from the ItemSparse export only, without crawling the item hotfix
-        /// pages (about 25 minutes); for local runs.
+        /// pages (about 5 minutes); for local runs.
         #[arg(long)]
         skip_item_hotfixes: bool,
     },
