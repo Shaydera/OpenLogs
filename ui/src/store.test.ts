@@ -1954,17 +1954,46 @@ describe('live refresh', () => {
     expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, tab: 'healing', details: [], navReplace: true });
   });
 
+  it('carries the focus by name to the new pull a viewer of the newest pull moves on to', async () => {
+    const moved: QuickOverview = { ...overviewFixture, players: overviewFixture.players.map((player) => ({ ...player, actorId: player.actorId + 10 })) };
+    await useApp.getState().openLog(chosen(LIVE));
+    await useApp.getState().openFight(2);
+    await useApp.getState().setTab('deaths');
+    await useApp.getState().focusPlayer(2);
+    vi.mocked(api.quickOverview).mockResolvedValue(moved);
+    vi.mocked(api.followLog).mockResolvedValueOnce(GROWN);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 3 });
+    expect(focusedPlayer(useApp.getState())).toBe(12);
+    expect(api.deathsReport).toHaveBeenLastCalledWith(LIVE.id, 3, WHOLE_PULL, { ...OPEN, target: [{ kind: 'player', actorId: 12 }] });
+  });
+
+  const run = (durationMs: number): FightRow => ({
+    ...wipe(1),
+    name: 'Blackrock Depths',
+    encounterId: 0,
+    outcome: 'incomplete',
+    durationMs,
+    run: { key: null, instanceId: 230, killedBosses: 0, running: true, provisional: true },
+  });
+  const inRun = (index: number): FightRow => ({ ...wipe(index), runIndex: 1 });
+  const RUNNING: LogView = { ...LOG, fights: [run(600_000), inRun(2)] };
+
+  it('keeps the focus when the shown run is read again', async () => {
+    vi.mocked(api.openLog).mockResolvedValue(RUNNING);
+    await useApp.getState().openLog(chosen(RUNNING));
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().focusPlayer(2);
+    vi.mocked(api.followLog).mockResolvedValueOnce({ ...RUNNING, fights: [run(900_000), inRun(2), inRun(3)] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 1 });
+    expect(focusedPlayer(useApp.getState())).toBe(2);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(RUNNING.id, 1, 2, 'damage', WHOLE_PULL, { ...OPEN, source: [{ kind: 'player', actorId: 2 }] });
+    expect(api.playerDetail).toHaveBeenCalledTimes(2);
+  });
+
   it('reads a shown running run again where it is when one of its pulls arrives', async () => {
-    const run = (durationMs: number): FightRow => ({
-      ...wipe(1),
-      name: 'Blackrock Depths',
-      encounterId: 0,
-      outcome: 'incomplete',
-      durationMs,
-      run: { key: null, instanceId: 230, killedBosses: 0, running: true, provisional: true },
-    });
-    const inRun = (index: number): FightRow => ({ ...wipe(index), runIndex: 1 });
-    const RUNNING: LogView = { ...LOG, fights: [run(600_000), inRun(2)] };
     vi.mocked(api.openLog).mockResolvedValue(RUNNING);
     await useApp.getState().openLog(chosen(RUNNING));
     await useApp.getState().openFight(1);

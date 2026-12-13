@@ -3,7 +3,9 @@ import { type Nav, navOf, useApp } from './store';
 const sameNav = (a: Nav, b: Nav) => JSON.stringify(a) === JSON.stringify(b);
 const samePage = (a: Nav, b: Nav) => sameNav({ ...a, reportView: b.reportView, deathCutoff: b.deathCutoff }, b);
 
-const isNav = (value: unknown): value is Nav => typeof value === 'object' && value !== null && 'view' in value && 'tab' in value && 'details' in value;
+/** Steps saved before the focus joined the history have no `focus` and are ignored. */
+const isNav = (value: unknown): value is Nav =>
+  typeof value === 'object' && value !== null && 'view' in value && 'tab' in value && 'details' in value && 'focus' in value;
 
 /** The empty start page before any log is open is no step worth going back to. */
 const isEmptyStart = (nav: Nav) => nav.logId === null && nav.view.kind === 'start';

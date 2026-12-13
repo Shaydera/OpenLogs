@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { api } from './api/client';
 import type { ChosenLog } from './api/logSource';
-import type { LogView } from './api/types';
+import type { FightRow, LogView, QuickOverview, SetCommand, SetOverview } from './api/types';
 import { startNavHistory } from './navHistory';
 import { focusedPlayer, initialState, useApp } from './store';
 import { comparisonFixture } from './test/compareFixture';
 import { overviewFixture } from './test/overviewFixture';
-import { abilityDetailFixture, damageReportFixture, breakdownFixture, playerDetailFixture } from './test/reportFixtures';
+import { abilityDetailFixture, damageReportFixture, breakdownFixture, castsReportFixture, playerDetailFixture } from './test/reportFixtures';
 
 vi.mock('./api/client', () => ({
   api: {
@@ -17,6 +17,8 @@ vi.mock('./api/client', () => ({
     breakdownReport: vi.fn(),
     playerDetail: vi.fn(),
     abilityDetail: vi.fn(),
+    castsReport: vi.fn(),
+    pullSet: vi.fn(),
     comparePulls: vi.fn(),
     timeline: vi.fn(),
     events: vi.fn(),
@@ -43,6 +45,7 @@ beforeEach(async () => {
   vi.mocked(api.breakdownReport).mockResolvedValue(breakdownFixture);
   vi.mocked(api.playerDetail).mockResolvedValue(playerDetailFixture);
   vi.mocked(api.abilityDetail).mockResolvedValue(abilityDetailFixture);
+  vi.mocked(api.castsReport).mockResolvedValue(castsReportFixture);
   vi.mocked(api.comparePulls).mockResolvedValue(comparisonFixture);
   useApp.setState(initialState());
   stop = startNavHistory();
@@ -125,6 +128,15 @@ describe('back and forward', () => {
     expect(useApp.getState().log).toBe(LOG);
   });
 
+  it('a step saved before the focus joined the history is not restored', async () => {
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    const { focus: _, ...older } = history.state as Record<string, unknown>;
+    window.dispatchEvent(new PopStateEvent('popstate', { state: { ...older, tab: 'casts' } }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(useApp.getState()).toMatchObject({ tab: 'damage', filters: { own: [] } });
+  });
+
   it('back from a comparison returns to the pull', async () => {
     await useApp.getState().openFight(1);
     await useApp.getState().openComparison(2);
@@ -146,6 +158,66 @@ describe('back and forward', () => {
     await travel(() => history.back());
     expect(useApp.getState().details).toEqual([]);
     expect(focusedPlayer(useApp.getState())).toBe(4);
+  });
+
+  it('back from an ability page opened on Casts returns to Casts without a focus', async () => {
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('casts');
+    await useApp.getState().openAbilityOf(4, abilityDetailFixture.spellId, 'damage');
+    expect(focusedPlayer(useApp.getState())).toBe(4);
+
+    await travel(() => history.back());
+    expect(useApp.getState()).toMatchObject({ tab: 'casts', details: [] });
+    expect(focusedPlayer(useApp.getState())).toBeNull();
+    expect(vi.mocked(api.castsReport).mock.calls.at(-1)![3]).toMatchObject({ source: [] });
+    await travel(() => history.forward());
+    expect(useApp.getState()).toMatchObject({ tab: 'damage', details: [expect.objectContaining({ kind: 'ability', player: 4 })] });
+    expect(focusedPlayer(useApp.getState())).toBe(4);
+  });
+
+  it('entering all pulls drops the focus and back brings it back', async () => {
+    const setOverview: SetOverview = { overview: overviewFixture, pulls: [] };
+    vi.mocked(api.pullSet).mockImplementation(async (_log, _fights, commands: SetCommand[]) =>
+      commands.map(({ command }) => (command === 'quick_overview' ? setOverview : command === 'damage_done_report' ? damageReportFixture : breakdownFixture)),
+    );
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().focusPlayer(2);
+    await useApp.getState().switchTo({ kind: 'set', set: { kind: 'all', encounterId: 3492, difficulty: 15, fights: [1, 2] } });
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'set' }, tab: 'damage', filters: { own: [] } });
+
+    await travel(() => history.back());
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 1 }, tab: 'damage' });
+    expect(focusedPlayer(useApp.getState())).toBe(2);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'damage', expect.anything(), expect.anything());
+  });
+
+  it('following a live log with a focus moves the focus in one step, and back returns to the earlier pull', async () => {
+    const wipe = (index: number) => ({ index, encounterId: 3492, name: "Ula'tek", difficulty: 15, difficultyLabel: 'Heroic', outcome: 'wipe', durationMs: 120_000, bossHpPercent: 40, playerCount: 20, startUnixMs: index * 600_000, zone: 'The Venomous Abyss', run: null, runIndex: null, combat: null }) as FightRow;
+    const live = { ...LOG, fights: [wipe(1), wipe(2)] } as LogView;
+    const shifted: QuickOverview = { ...overviewFixture, players: overviewFixture.players.map((player) => ({ ...player, actorId: player.actorId + 10 })) };
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.canFollow).mockReturnValue(true);
+      vi.mocked(api.followLog).mockResolvedValue(null);
+      vi.mocked(api.openLog).mockResolvedValue(live);
+      await useApp.getState().openLog(chosen(live));
+      await useApp.getState().openFight(2);
+      await useApp.getState().setTab('damage');
+      await useApp.getState().focusPlayer(2);
+      vi.mocked(api.quickOverview).mockResolvedValue(shifted);
+      vi.mocked(api.followLog).mockResolvedValueOnce({ ...live, fights: [wipe(1), wipe(2), wipe(3)] });
+      await vi.advanceTimersByTimeAsync(2000);
+      useApp.getState().setLiveRefresh(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 3 });
+    expect(focusedPlayer(useApp.getState())).toBe(12);
+
+    vi.mocked(api.quickOverview).mockResolvedValue(overviewFixture);
+    await travel(() => history.back());
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 2 }, tab: 'damage' });
   });
 
   it('back across a pull switch keeps the report view and death cutoff the switch kept', async () => {
@@ -235,7 +307,7 @@ describe('history writes', () => {
     } as unknown as Window;
     useApp.setState({ restoreNav: vi.fn(async () => {}) });
     stop = startNavHistory(useApp, win);
-    const shown = { logId: LOG.id, view: { kind: 'start' }, tab: 'damage', details: [], detailOrigin: null, comparison: null };
+    const shown = { logId: LOG.id, view: { kind: 'start' }, tab: 'damage', details: [], detailOrigin: null, comparison: null, focus: null };
 
     listeners.forEach((listener) => listener(new PopStateEvent('popstate', { state: shown })));
     useApp.setState({ viewLoading: false });

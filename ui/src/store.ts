@@ -769,17 +769,17 @@ type ViewCarry = 'none' | 'page' | 'live';
 function carriedPage(shown: State, view: View, carry: ViewCarry): Partial<State> {
   if (carry === 'none') return {};
   const target = { log: shown.log, view };
-  const keepsDetails = carry === 'page' && shown.view.kind === 'fight' && view.kind === 'fight';
+  const pullToPull = shown.view.kind === 'fight' && view.kind === 'fight';
   return {
     tab: tabOffered(target, shown.tab) ? shown.tab : 'overview',
     reportView: view.kind === 'set' ? 'table' : shown.reportView,
     deathCutoff: cutoffOffered(target) ? shown.deathCutoff : null,
     focusRequest: null,
-    ...(keepsDetails
+    ...(pullToPull ? { filters: withFocus(EMPTY_FILTERS, focusedPlayer(shown)) } : {}),
+    ...(pullToPull && carry === 'page'
       ? {
           details: shown.details,
           detailOrigin: shown.detailOrigin !== null && tabOffered(target, shown.detailOrigin) ? shown.detailOrigin : null,
-          filters: withFocus(EMPTY_FILTERS, focusedPlayer(shown)),
         }
       : {}),
     ...(carry === 'live' ? { navReplace: true } : {}),
@@ -832,11 +832,30 @@ function startFightLoad(set: SetState, get: () => State, view: View, carry: View
 /** Closes the detail pages: the tab they were opened from shows. */
 const tabPage = ({ detailOrigin, tab }: Pick<State, 'detailOrigin' | 'tab'>): Partial<State> => ({ details: [], tab: detailOrigin ?? tab, detailOrigin: null });
 
-/** `player` of `from` found again by name in `to`; `null` unless he is there exactly once. */
+/** `player` of `from` found again by name in `to`; `null` unless the player is there exactly once. */
 function playerIn(player: number, from: PlayerRef[], to: PlayerRef[]): number | null {
   const name = from.find((ref) => ref.actorId === player)?.name;
   const matches = to.filter((ref) => ref.name === name);
   return name !== undefined && matches.length === 1 ? matches[0].actorId : null;
+}
+
+/** The roster the shown player ids belong to, also while a switched pull still loads. */
+function shownRoster({ overview }: Pick<State, 'overview'>): PlayerRef[] {
+  if (overview) detailRoster = overview.players;
+  return detailRoster ?? [];
+}
+
+/** Reads the overview of the pull a switch or a followed log moves to; the focus moves along by name from `from`. */
+async function loadMovedPull(get: () => State, logId: string, fightIndex: number, from: PlayerRef[], current: () => boolean) {
+  const filter = reportFilter(get());
+  const overview = await api.quickOverview(logId, fightIndex, filter);
+  if (current()) detailRoster = overview.players;
+  const focus = focusedPlayer(get());
+  const { filters } = get();
+  const focused = withFocus(filters, focus === null ? null : playerIn(focus, from, overview.players));
+  // The step written when the load started holds the old pull's id; the corrected focus replaces it.
+  const focusMoved: Partial<State> = focused === filters ? {} : { filters: focused, navReplace: true };
+  return { overview, filter, focusMoved };
 }
 
 /** The detail stack with each player found again by name in `to`; empty once a player is not there exactly once. */
@@ -1371,18 +1390,20 @@ function sameLogButSize(shown: LogView, grown: LogView): boolean {
   return JSON.stringify({ ...shown, sizeBytes: grown.sizeBytes }) === JSON.stringify(grown);
 }
 
-/** Moves on to a new pull like `openFight`, but keeps the tab, the report view and the death cutoff where the pull offers them. */
+/** Moves on to a new pull like `openFight`, but keeps the tab, the report view, the death cutoff and the focus where the pull offers them. */
 async function followToFight(get: () => Store, set: SetState, fightIndex: number) {
   const { log } = get();
   if (!log) return;
   const liveNotice = liveNoticeOf(log.fights, fightIndex);
+  const from = shownRoster(get());
   const request = startFightLoad(set, get, { kind: 'fight', fightIndex }, 'live');
+  const current = () => request === fightRequest;
   set({ liveNotice });
   await settleFightLoad(set, request, async () => {
-    const filter = reportFilter(get());
-    return { overview: await api.quickOverview(log.id, fightIndex, filter), overviewCutoff: filter.deathCutoff };
+    const { overview, filter, focusMoved } = await loadMovedPull(get, log.id, fightIndex, from, current);
+    return { overview, overviewCutoff: filter.deathCutoff, ...focusMoved };
   });
-  if (request === fightRequest && get().overview) await loadReport(get, set);
+  if (current() && get().overview) await loadReport(get, set);
 }
 
 /** Reads the shown run again as the log grew, leaving tab, range, filters and detail pages where they are. */
@@ -1573,10 +1594,9 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   },
 
   async switchTo(view) {
-    const { log, overview, view: shown, fightLoading } = get();
+    const { log, view: shown, fightLoading } = get();
     if (!log || sameView(view, shown)) return;
-    if (overview) detailRoster = overview.players;
-    const from = detailRoster ?? [];
+    const from = shownRoster(get());
     // A switched pull still loading has not corrected its step yet: this one takes its place.
     const request = startFightLoad(set, get, view, 'page', fightLoading && switchRequest === fightRequest ? { navReplace: true } : {});
     switchRequest = request;
@@ -1585,16 +1605,12 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
       await settleFightLoad(set, request, () => readSetOverview(set, log.id, view.set, reportFilter(get()), current));
     } else {
       await settleFightLoad(set, request, async () => {
-        const filter = reportFilter(get());
-        const loaded = await api.quickOverview(log.id, view.fightIndex, filter);
-        if (current()) detailRoster = loaded.players;
-        const { details, filters } = get();
-        const carried = carriedDetails(details, from, loaded.players);
-        const focus = focusedPlayer(get());
-        const focused = withFocus(filters, focus === null ? null : playerIn(focus, from, loaded.players));
-        const moved = JSON.stringify(carried) !== JSON.stringify(details) || focused !== filters;
+        const { overview, filter, focusMoved } = await loadMovedPull(get, log.id, view.fightIndex, from, current);
+        const { details } = get();
+        const carried = carriedDetails(details, from, overview.players);
+        const detailsMoved = JSON.stringify(carried) !== JSON.stringify(details);
         const pages = carried.length > 0 ? { details: carried } : tabPage(get());
-        return { overview: loaded, overviewCutoff: filter.deathCutoff, ...(moved ? { ...pages, filters: focused, navReplace: true } : {}) };
+        return { overview, overviewCutoff: filter.deathCutoff, ...(detailsMoved ? { ...pages, navReplace: true } : {}), ...focusMoved };
       });
     }
     if (!current() || !get().overview) return;
