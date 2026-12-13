@@ -5,6 +5,7 @@ import {
   groupPulls,
   groupRuns,
   pullStatus,
+  pullSteps,
   pullView,
   rangeKey,
   runBadge,
@@ -139,6 +140,29 @@ describe('groupPulls', () => {
     ]);
     expect(new Set(groups.map((g) => g.key)).size).toBe(3);
     expect(comparablePulls(mixed, mixed[0])).toEqual([]);
+  });
+});
+
+describe('pull steps', () => {
+  const sszorak = LOG.filter((fight) => fight.name === 'Sszorak').map((fight) => fight.index);
+
+  it("steps through the same boss's visible pulls and stops at the ends", () => {
+    expect(pullSteps(LOG, true, sszorak[0])).toEqual({ prev: null, next: sszorak[1] });
+    expect(pullSteps(LOG, true, sszorak[1])).toEqual({ prev: sszorak[0], next: sszorak[3] });
+    expect(pullSteps(LOG, false, sszorak[1])).toEqual({ prev: sszorak[0], next: sszorak[2] });
+    expect(pullSteps(LOG, true, sszorak[3])).toEqual({ prev: sszorak[1], next: null });
+  });
+
+  it("steps through a run's boss and combat pulls in log order", () => {
+    const fights = dungeonRunFixture.fights;
+    expect(pullSteps(fights, true, 2)).toEqual({ prev: null, next: 3 });
+    expect(pullSteps(fights, true, 3)).toEqual({ prev: 2, next: 4 });
+  });
+
+  it('a run itself has no steps, the last combat pull no next', () => {
+    expect(pullSteps(dungeonRunFixture.fights, true, 1)).toEqual({ prev: null, next: null });
+    const combat = [trash('Vile Fin Oracle', 0, 'kill', 30_000), trash('Murloc Raider', 1, 'kill', 30_000)];
+    expect(pullSteps(combat, true, combat[1].index)).toEqual({ prev: combat[0].index, next: null });
   });
 });
 

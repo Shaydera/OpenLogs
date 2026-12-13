@@ -21,6 +21,8 @@ export interface Crumb {
   action: CrumbAction | null;
   /** The page shown: the last level. */
   current: boolean;
+  /** The pull or set level: it opens the menu of every pull of the log. */
+  menu?: boolean;
 }
 
 export interface CrumbInput {
@@ -94,13 +96,13 @@ export function fightCrumbs({ log, row, tab, details, overview, report, comparin
   if (comparing) {
     levels.push({ label: pull, action: { kind: 'closeComparison' } }, { label: t('crumb.comparison'), action: null });
   } else if (details.length > 0) {
-    levels.push({ label: pull, action: { kind: 'overview' } }, ...detailLevels(details, overview, report));
+    levels.push({ label: pull, action: { kind: 'overview' }, menu: true }, ...detailLevels(details, overview, report));
   } else if (tab === 'overview') {
-    levels.push({ label: pull, action: null });
+    levels.push({ label: pull, action: null, menu: true });
   } else if (tab === 'casts') {
-    levels.push({ label: pull, action: { kind: 'overview' } }, { label: t('tabs.casts'), action: null });
+    levels.push({ label: pull, action: { kind: 'overview' }, menu: true }, { label: t('tabs.casts'), action: null });
   } else {
-    levels.push({ label: t('crumb.withResult', { pull, result: resultLabel(row) }), action: null });
+    levels.push({ label: t('crumb.withResult', { pull, result: resultLabel(row) }), action: null, menu: true });
   }
   return finish(levels);
 }
@@ -116,7 +118,7 @@ const setLabel = (log: LogView, set: PullSet) =>
 export function setCrumbs({ log, set, tab }: { log: LogView; set: PullSet; tab: FightTab }): Crumb[] {
   const levels: Level[] = [{ label: log.fileName, action: { kind: 'pulls' } }];
   const label = setLabel(log, set);
-  if (tab === 'overview') levels.push({ label, action: null });
-  else levels.push({ label, action: { kind: 'overview' } }, { label: tabLabel(tab), action: null });
+  if (tab === 'overview') levels.push({ label, action: null, menu: true });
+  else levels.push({ label, action: { kind: 'overview' }, menu: true }, { label: tabLabel(tab), action: null });
   return finish(levels);
 }

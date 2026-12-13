@@ -5,10 +5,11 @@ import { useApp } from '../../store';
 import { AppWordmark } from '../AppLogo';
 import { CompareMenu } from '../compare/CompareMenu';
 import { type CrumbAction, fightCrumbs, setCrumbs } from './crumbs';
+import { PullMenu } from './PullMenu';
 import { RangeChip } from './RangeChip';
 import { ThemeSwitch } from './ThemeSwitch';
 
-type TopBarProps = ({ row: FightRow } | { set: PullSet }) & { currentRef?: RefObject<HTMLSpanElement | null> };
+type TopBarProps = ({ row: FightRow } | { set: PullSet }) & { currentRef?: RefObject<HTMLElement | null> };
 
 /**
  * The top bar of every fight screen: the logo back to the pull list, the breadcrumb, the range pill
@@ -31,7 +32,8 @@ export function FightTopBar(props: TopBarProps) {
   const closeComparison = useApp((s) => s.closeComparison);
   const range = useApp((s) => s.range);
   const setRange = useApp((s) => s.setRange);
-  const current = useRef<HTMLSpanElement | null>(null);
+  const current = useRef<HTMLElement | null>(null);
+  const view = useApp((s) => s.view);
   if (!log) return null;
   const crumbs = 'row' in props ? fightCrumbs({ log, row: props.row, tab, details, overview, report, comparing }) : setCrumbs({ log, set: props.set, tab });
 
@@ -65,15 +67,19 @@ export function FightTopBar(props: TopBarProps) {
       <nav className="crumbs" aria-label={t('chrome.breadcrumb')}>
         {crumbs.map((crumb, i) => {
           const action = crumb.action;
+          const markCurrent = (element: HTMLElement | null) => {
+            current.current = element;
+            if (currentRef) currentRef.current = element;
+          };
+          // Keyed apart from its label, so the menu keeps focus while the pull it names changes.
           return (
-            <Fragment key={`${i}-${crumb.label}`}>
+            <Fragment key={crumb.menu ? 'pull-menu' : `${i}-${crumb.label}`}>
               {i > 0 && <span aria-hidden="true">›</span>}
-              {crumb.current ? (
+              {crumb.menu && view.kind !== 'start' ? (
+                <PullMenu crumb={crumb} shown={view} onFollow={follow} currentRef={markCurrent} />
+              ) : crumb.current ? (
                 <span
-                  ref={(element) => {
-                    current.current = element;
-                    if (currentRef) currentRef.current = element;
-                  }}
+                  ref={markCurrent}
                   tabIndex={-1}
                   className="crumb-current"
                   aria-current="page"
