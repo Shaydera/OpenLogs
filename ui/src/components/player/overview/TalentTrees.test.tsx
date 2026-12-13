@@ -47,4 +47,10 @@ describe('TalentTrees', () => {
     expect(within(unknown).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['71', '72']);
     expect(screen.queryByRole('button')).toBeNull();
   });
+
+  it('says the trees are missing from the game data when it has none', async () => {
+    vi.mocked(talentLayouts).mockResolvedValue(null);
+    render(<TalentTrees talents={[{ node: 71, entry: 710, rank: 1 }]} game="retail" layoutKey={577} color="#c69b6d" />);
+    expect(await screen.findByRole('region', { name: 'Talent trees are missing from the game data' })).toBeInTheDocument();
+  });
 });

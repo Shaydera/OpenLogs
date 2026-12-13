@@ -7,7 +7,7 @@ import { type MessageKey, t, tAround } from '../../i18n/i18n';
 import { useApp } from '../../store';
 import { snapshotLabel } from '../player/overview/StatsStrip';
 import type { Table } from '../player/overview/gearModel';
-import { type PlacedTree, placeTrees } from '../player/overview/talentModel';
+import { type PlacedTree, placeTrees, rankSum } from '../player/overview/talentModel';
 import { useGameTable } from '../player/overview/useGameTable';
 import { PlayerIcon } from '../reports/PlayerName';
 import { GearCell, TalentCell } from './SetupCells';
@@ -89,6 +89,9 @@ function classNames(rows: SetupRow[]): Map<number, string> {
 }
 
 function Legend({ game }: { game: DataGame }) {
+  const layouts = useGameTable(talentLayouts, game);
+  if (layouts === undefined) return null;
+  if (layouts === null) return <span className="po-legend">{t('setup.noTrees')}</span>;
   return (
     <span className="po-legend">
       {game === 'retail' && (
@@ -191,9 +194,7 @@ function PlayerRow({ player, row, game, common, tables }: RowProps) {
       </th>
       {setup ? (
         <>
-          {talentCells(setup, game, tables.layouts).map((tree, index) => (
-            <TalentCell key={index} tree={tree} game={game} />
-          ))}
+          <TalentCells setup={setup} game={game} layouts={tables.layouts} />
           <GearCell gear={setup.gear} items={tables.items} enchants={tables.enchants} />
         </>
       ) : (
@@ -205,9 +206,16 @@ function PlayerRow({ player, row, game, common, tables }: RowProps) {
   );
 }
 
-function talentCells(setup: Setup, game: DataGame, layouts: Tables['layouts']): (PlacedTree | null)[] {
+function TalentCells({ setup, game, layouts }: { setup: Setup; game: DataGame; layouts: Tables['layouts'] }) {
   const layout = setup.layoutKey === null ? undefined : layouts?.[String(setup.layoutKey)];
+  if (!layout && layouts !== undefined && setup.talents.length > 0) {
+    return (
+      <td colSpan={TREE_COLUMNS} className="muted">
+        {t('setup.talentPoints', { points: formatInteger(rankSum(setup.talents)) })}
+      </td>
+    );
+  }
   // The table reads only the node order, so a unit grid is enough.
-  const columns = layout ? talentColumns(layout, placeTrees(layout, setup.talents, game, 1, 1).trees, game) : [];
-  return Array.from({ length: TREE_COLUMNS }, (_, index) => columns[index] ?? null);
+  const columns: (PlacedTree | null)[] = layout ? talentColumns(layout, placeTrees(layout, setup.talents, game, 1, 1).trees, game) : [];
+  return Array.from({ length: TREE_COLUMNS }, (_, index) => <TalentCell key={index} tree={columns[index] ?? null} game={game} />);
 }

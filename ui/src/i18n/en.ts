@@ -1125,6 +1125,7 @@ export const en = {
   'setup.talentFullRank': 'Full rank in this pull',
   'setup.talentPartRank': 'Partly ranked in this pull',
   'setup.talentsUnknown': 'Talents not in this tree version',
+  'setup.noTrees': 'Talent trees are missing from the game data',
   'setup.damageLink': 'Damage Done →',
   'setup.healingLink': 'Healing →',
   'setup.takenLink': 'Damage Taken →',
