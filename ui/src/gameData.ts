@@ -5,6 +5,8 @@ import { currentDataGame, subscribeCurrentGame } from './currentGame';
 export interface GameDataManifest {
   /** When the tables were downloaded from wago.tools (a real instant, Unix ms). */
   fetchedUnixMs: number;
+  /** The retail build the tables come from; absent in an export made before it was recorded. */
+  build?: string;
   spellIcons: number;
   /** Absent in an export made before channel spells were exported. */
   channelSpells?: number;

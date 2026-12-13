@@ -2,9 +2,10 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, RETAIL_PRODUCT,
-    Retry, WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL, download_forever_tables,
-    download_spell_classes, latest_build, merge_forever_item_hotfixes,
+    DownloadError, FOREVER_PRODUCT, Fetch, FetchError, ForeverTables, HotfixCrawl, HotfixError,
+    HotfixPageError, RETAIL_PRODUCT, Retry, WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL,
+    download_dungeons, download_forever_tables, download_map_art, download_spell_classes,
+    latest_build, merge_forever_item_hotfixes,
 };
 
 const SPELL_MISC: &str =
@@ -122,6 +123,10 @@ fn crawl_until(deadline: Instant) -> HotfixCrawl {
     }
 }
 
+fn forever_tables(wago: &FakeWago) -> Result<ForeverTables, DownloadError> {
+    download_forever_tables(wago, &latest_build(wago, FOREVER_PRODUCT)?)
+}
+
 fn unhurried_crawl() -> HotfixCrawl {
     crawl_until(Instant::now() + Duration::from_secs(600))
 }
@@ -135,12 +140,26 @@ impl Fetch for FakeWago {
         let table = url
             .strip_prefix("https://wago.tools/db2/")
             .and_then(|rest| rest.split('/').next());
-        // Like the site, which then answers from its newest build of any product, a PTR here.
+        // The site answers an unbuilt request from its newest build of any product, a PTR without
+        // some tables, with HTTP 400.
         if table.is_some() && !url.contains("?build=") {
             return Err(FetchError::Status {
                 url: url.to_string(),
                 code: 400,
             });
+        }
+        let fixture: Option<&[u8]> = match table {
+            Some("MapChallengeMode") => Some(include_bytes!("fixtures/MapChallengeMode.csv")),
+            Some("DungeonEncounter") => Some(include_bytes!("fixtures/DungeonEncounter.csv")),
+            Some("UiMapAssignment") => Some(include_bytes!("fixtures/UiMapAssignment.csv")),
+            Some("UiMapGroupMember") => Some(include_bytes!("fixtures/UiMapGroupMember.csv")),
+            Some("AreaTable") => Some(include_bytes!("fixtures/AreaTable.csv")),
+            Some("Map") => Some(include_bytes!("fixtures/Map.csv")),
+            Some("JournalEncounter") => Some(include_bytes!("fixtures/JournalEncounter.csv")),
+            _ => None,
+        };
+        if let Some(bytes) = fixture {
+            return Ok(bytes.to_vec());
         }
         let body = match table {
             None if url == WAGO_LATEST_BUILDS_URL => self.latest_builds,
@@ -173,7 +192,7 @@ impl Fetch for FakeWago {
 fn forever_tables_come_from_the_latest_forever_build() {
     let wago = FakeWago::forever();
 
-    let tables = download_forever_tables(&wago).unwrap();
+    let tables = forever_tables(&wago).unwrap();
 
     assert_eq!(tables.build, "1.60.1.70959");
     assert_eq!(
@@ -209,16 +228,27 @@ fn retail_tables_come_from_the_live_build_while_a_newer_ptr_is_listed() {
 
     let build = latest_build(&wago, RETAIL_PRODUCT).unwrap();
     let classes = download_spell_classes(&wago, &build).unwrap();
+    let dungeons = download_dungeons(&wago, &build).unwrap();
+    let map_art = download_map_art(&wago, &build).unwrap();
 
     assert_eq!(build, "12.1.5.70961");
     assert!(classes.is_class_spell(5487));
+    assert!(!dungeons.is_empty());
+    assert!(!map_art.maps.is_empty());
+    let asked = wago.asked.lock().unwrap();
+    for url in asked
+        .iter()
+        .filter(|url| url.as_str() != WAGO_LATEST_BUILDS_URL)
+    {
+        assert!(url.ends_with("/csv?build=12.1.5.70961"), "asked {url}");
+    }
 }
 
 #[test]
 fn a_latest_builds_answer_without_forever_is_an_error() {
     let wago = FakeWago::new(r#"{"wow":{"version":"12.1.5.70961"}}"#);
 
-    let err = download_forever_tables(&wago).err().unwrap();
+    let err = latest_build(&wago, FOREVER_PRODUCT).unwrap_err();
 
     assert!(matches!(err, DownloadError::NoBuild("wowf")), "got {err}");
 }
@@ -231,7 +261,7 @@ fn forever_item_names_come_from_every_hotfix_page() {
         hotfix_page(2, &[(1001, 8, "Mossy Bark Helm"), (3001, 8, "Acorn Snack")]),
     ];
     *wago.failing_hotfix_requests.lock().unwrap() = 1;
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     let merged = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap();
 
@@ -252,7 +282,7 @@ fn forever_item_names_come_from_every_hotfix_page() {
 fn a_hotfix_search_without_gear_is_an_error() {
     let mut wago = FakeWago::forever();
     wago.hotfix_pages = vec![hotfix_page(1, &[(3001, 8, "Acorn Snack")])];
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
 
@@ -264,7 +294,7 @@ fn a_hotfix_search_without_gear_is_an_error() {
 fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
     let wago = FakeWago::forever();
     *wago.failing_hotfix_requests.lock().unwrap() = usize::MAX;
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
 
@@ -288,7 +318,7 @@ fn a_long_hotfix_search_is_read_page_by_page_once() {
     wago.hotfix_pages = (1..=12)
         .map(|page| hotfix_page(12, &[(1002, page, &format!("Bark Boots {page}"))]))
         .collect();
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap();
 
@@ -313,7 +343,7 @@ fn a_later_hotfix_page_that_never_answers_fails_the_crawl() {
         .map(|_| hotfix_page(12, &[(1002, 9, "Bark Boots")]))
         .collect();
     wago.unanswered_hotfix_page = Some(9);
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     let err = merge_forever_item_hotfixes(&wago, &mut tables, &unhurried_crawl()).unwrap_err();
 
@@ -334,7 +364,7 @@ fn a_later_hotfix_page_that_never_answers_fails_the_crawl() {
 fn a_hotfix_crawl_past_its_deadline_keeps_the_csv_item_names() {
     let mut wago = FakeWago::forever();
     wago.hotfix_pages = vec![hotfix_page(1, &[(1002, 9, "Bark Boots")])];
-    let mut tables = download_forever_tables(&wago).unwrap();
+    let mut tables = forever_tables(&wago).unwrap();
 
     let err =
         merge_forever_item_hotfixes(&wago, &mut tables, &crawl_until(Instant::now())).unwrap_err();

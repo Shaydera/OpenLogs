@@ -4,8 +4,8 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openlogs_gamedata::{
-    ForeverTables, HotfixCrawl, HttpFetch, RETAIL_PRODUCT, RetailTables, Retry, Retrying,
-    download_dungeons, download_forever_tables, download_map_art, download_retail_tables,
+    FOREVER_PRODUCT, ForeverTables, HotfixCrawl, HttpFetch, RETAIL_PRODUCT, RetailTables, Retry,
+    Retrying, download_dungeons, download_forever_tables, download_map_art, download_retail_tables,
     download_spell_classes, latest_build, merge_forever_item_hotfixes,
 };
 
@@ -25,7 +25,7 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     let spell_classes = download_spell_classes(&fetch, &build)?;
     let dungeons = download_dungeons(&fetch, &build)?;
     let map_art = download_map_art(&fetch, &build)?;
-    let mut forever = download_forever_tables(&fetch)?;
+    let mut forever = download_forever_tables(&fetch, &latest_build(&fetch, FOREVER_PRODUCT)?)?;
     let item_hotfixes = if skip_item_hotfixes {
         0
     } else {
@@ -79,6 +79,7 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     // Written last: the app reads the tables only once the manifest names them.
     let manifest = serde_json::json!({
         "fetchedUnixMs": fetched_unix_ms,
+        "build": build,
         "spellIcons": spells.icons.len(),
         "channelSpells": spells.channels.len(),
         "spellClasses": spell_classes.class_spell_count(),

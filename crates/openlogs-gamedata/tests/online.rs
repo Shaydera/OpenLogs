@@ -1,8 +1,8 @@
 //! Hits the real services. `cargo test -p openlogs-gamedata --test online -- --ignored`
 
 use openlogs_gamedata::{
-    HttpFetch, RETAIL_PRODUCT, download_dungeons, download_forever_tables, download_map_art,
-    download_retail_tables, download_spell_classes, latest_build,
+    FOREVER_PRODUCT, HttpFetch, RETAIL_PRODUCT, download_dungeons, download_forever_tables,
+    download_map_art, download_retail_tables, download_spell_classes, latest_build,
 };
 
 #[test]
@@ -75,7 +75,9 @@ fn wago_tools_provides_every_table() {
 #[test]
 #[ignore = "needs network access to wago.tools"]
 fn wago_tools_provides_the_forever_tables() {
-    let tables = download_forever_tables(&HttpFetch::for_bulk_data()).unwrap();
+    let fetch = HttpFetch::for_bulk_data();
+    let build = latest_build(&fetch, FOREVER_PRODUCT).unwrap();
+    let tables = download_forever_tables(&fetch, &build).unwrap();
     assert!(tables.build.starts_with("1."), "got build {}", tables.build);
     assert!(
         tables.spells.icons.icon(5487).is_some(),

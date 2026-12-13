@@ -191,19 +191,21 @@ fn retail_talent_layouts<F: Fetch>(
     Ok(layouts)
 }
 
-/// Builds the spell tables of the newest Forever build.
-pub fn download_forever_tables<F: Fetch>(fetch: &F) -> Result<ForeverTables, DownloadError> {
-    let build = latest_build(fetch, FOREVER_PRODUCT)?;
-    let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, &build))?;
-    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, &build))?;
-    let (talent_trees, talent_layouts) = talent_tables(fetch, &build, &spell_misc, &manifest)?;
+/// Builds the spell tables of the Forever `build`.
+pub fn download_forever_tables<F: Fetch>(
+    fetch: &F,
+    build: &str,
+) -> Result<ForeverTables, DownloadError> {
+    let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, build))?;
+    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, build))?;
+    let (talent_trees, talent_layouts) = talent_tables(fetch, build, &spell_misc, &manifest)?;
     Ok(ForeverTables {
         spells: spell_tables(&spell_misc, &manifest)?,
-        classes: spell_classes(fetch, &build)?,
+        classes: spell_classes(fetch, build)?,
         talent_trees,
         talent_layouts,
-        gear: gear_tables(fetch, &build, &manifest)?,
-        build,
+        gear: gear_tables(fetch, build, &manifest)?,
+        build: build.to_string(),
     })
 }
 
@@ -339,7 +341,8 @@ fn talent_tables<F: Fetch>(
     ))
 }
 
-/// The newest build of `product` that wago.tools lists, e.g. [`RETAIL_PRODUCT`].
+/// The newest build of `product` that wago.tools lists: [`RETAIL_PRODUCT`] or
+/// [`FOREVER_PRODUCT`].
 pub fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String, DownloadError> {
     let builds: serde_json::Value = serde_json::from_slice(&fetch.get(WAGO_LATEST_BUILDS_URL)?)?;
     builds[product]["version"]
@@ -397,12 +400,11 @@ fn boss_portraits<F: Fetch>(
 
 /// Builds the replay's map art index of `build` from the wago.tools exports.
 pub fn download_map_art<F: Fetch>(fetch: &F, build: &str) -> Result<MapArtTable, DownloadError> {
-    let table = |url: &str| fetch.get(&table_url(url, build));
-    let assignments = table(WAGO_UI_MAP_ASSIGNMENT_URL)?;
-    let group_members = table(WAGO_UI_MAP_GROUP_MEMBER_URL)?;
-    let areas = table(WAGO_AREA_TABLE_URL)?;
-    let maps = table(WAGO_MAP_URL)?;
-    let encounters = table(WAGO_JOURNAL_ENCOUNTER_URL)?;
+    let assignments = fetch.get(&table_url(WAGO_UI_MAP_ASSIGNMENT_URL, build))?;
+    let group_members = fetch.get(&table_url(WAGO_UI_MAP_GROUP_MEMBER_URL, build))?;
+    let areas = fetch.get(&table_url(WAGO_AREA_TABLE_URL, build))?;
+    let maps = fetch.get(&table_url(WAGO_MAP_URL, build))?;
+    let encounters = fetch.get(&table_url(WAGO_JOURNAL_ENCOUNTER_URL, build))?;
     Ok(MapArtTable::from_csv(
         &assignments,
         &group_members,
