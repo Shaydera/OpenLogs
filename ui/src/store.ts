@@ -28,6 +28,7 @@ import type {
   MeterCategory,
   Metric,
   PlayerDetail,
+  PlayerRef,
   PlayerOverview,
   PullComparison,
   PullSet,
@@ -235,6 +236,28 @@ export type ReportData =
   | { tab: 'overview'; data: QuickOverview };
 
 export type View = { kind: 'start' } | { kind: 'fight'; fightIndex: number } | { kind: 'set'; set: PullSet };
+/** A pull or a set: what a fight screen shows. */
+export type OpenView = Exclude<View, { kind: 'start' }>;
+
+/** The page shown, as one step of the back and forward history. */
+export interface Nav {
+  logId: string | null;
+  view: View;
+  tab: FightTab;
+  details: Detail[];
+  detailOrigin: FightTab | null;
+  comparison: { a: number; b: number } | null;
+  /** Kept with the step but no step of their own: Back over a pull switch brings back the earlier pull's. */
+  reportView: ReportView;
+  deathCutoff: number | null;
+}
+
+export function navOf(state: Pick<State, 'log' | 'view' | 'tab' | 'details' | 'detailOrigin' | 'comparison' | 'reportView' | 'deathCutoff'>): Nav {
+  const { log, view, tab, details, detailOrigin, comparison, reportView, deathCutoff } = state;
+  return { logId: log?.id ?? null, view, tab, details, detailOrigin, comparison: comparison && { a: comparison.a, b: comparison.b }, reportView, deathCutoff };
+}
+
+const sameView = (a: View, b: View) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Where keyboard focus goes after a navigation: a page title, the comparison title or the active tab. */
 export type FocusTarget = 'start' | 'fight' | 'page' | 'tab' | 'compare';
@@ -384,6 +407,8 @@ interface State {
   availableUpdate: AvailableUpdate | null;
   /** The version whose notice was closed. */
   dismissedUpdate: string | null;
+  /** The last page change replaces the shown history step instead of adding one; the history follower clears it. */
+  navReplace: boolean;
 }
 
 interface Actions {
@@ -404,6 +429,10 @@ interface Actions {
   setHideAborted(hide: boolean): void;
   openFight(fightIndex: number): Promise<void>;
   openSet(set: PullSet): Promise<void>;
+  /** Shows another pull or set on the page shown, where that page exists there. */
+  switchTo(view: OpenView): Promise<void>;
+  /** Shows a page of the back and forward history again. */
+  restoreNav(nav: Nav): Promise<void>;
   backToPulls(): void;
   cancelSet(): void;
   dismissError(): void;
@@ -604,6 +633,7 @@ export function initialState(): State {
     updateCheck: readFlag(UPDATE_CHECK_KEY, true),
     availableUpdate: null,
     dismissedUpdate: readStored(DISMISSED_UPDATE_KEY),
+    navReplace: false,
   };
 }
 
@@ -627,6 +657,12 @@ type SetOverviewOptions = Pick<ReportFilter, 'includeOverkill' | 'deathCutoff'>;
 const sameOverviewOptions = (a: SetOverviewOptions, b: SetOverviewOptions) => a.includeOverkill === b.includeOverkill && a.deathCutoff === b.deathCutoff;
 /** The options of the set overview shown, or of the first one being read. */
 let setOverviewShown: SetOverviewOptions | null = null;
+/** The pull load a switch started: a switch overtaking it replaces its step, one overtaking any other load adds a step. */
+let switchRequest = 0;
+/** The latest history restore; an older one stops at its next await. */
+let navRequest = 0;
+/** The roster the detail stack's player ids belong to while `overview` is empty; `null` while a restored stack's pull loads. */
+let detailRoster: PlayerRef[] | null = null;
 interface SetCache {
   fightRequest: number;
   results: Map<string, unknown[]>;
@@ -681,9 +717,27 @@ function dropPendingComparison() {
   comparisonRequest += 1;
 }
 
+/** What a pull or set load keeps of the page shown: nothing, the page (a switch), or what following a live log keeps. */
+type ViewCarry = 'none' | 'page' | 'live';
+
+function carriedPage(shown: State, view: View, carry: ViewCarry): Partial<State> {
+  if (carry === 'none') return {};
+  const target = { log: shown.log, view };
+  const keepsDetails = carry === 'page' && shown.view.kind === 'fight' && view.kind === 'fight';
+  return {
+    tab: tabOffered(target, shown.tab) ? shown.tab : 'overview',
+    reportView: view.kind === 'set' ? 'table' : shown.reportView,
+    deathCutoff: cutoffOffered(target) ? shown.deathCutoff : null,
+    focusRequest: null,
+    ...(keepsDetails ? { details: shown.details, detailOrigin: shown.detailOrigin !== null && tabOffered(target, shown.detailOrigin) ? shown.detailOrigin : null } : {}),
+    ...(carry === 'live' ? { navReplace: true } : {}),
+  };
+}
+
 /** Leaves the shown pull, set or comparison for `view`, whose overview starts loading; returns the load's token. */
-function startFightLoad(set: SetState, get: () => State, view: View): number {
+function startFightLoad(set: SetState, get: () => State, view: View, carry: ViewCarry = 'none', page: Partial<State> = {}): number {
   const request = ++fightRequest;
+  const carried = carriedPage(get(), view, carry);
   dropPendingReports(set);
   dropPendingComparison();
   dropReplay(set, get);
@@ -717,8 +771,87 @@ function startFightLoad(set: SetState, get: () => State, view: View): number {
     eventsOffset: {},
     events: null,
     timeline: null,
+    ...carried,
+    ...page,
   });
   return request;
+}
+
+/** Closes the detail pages: the tab they were opened from shows. */
+const tabPage = ({ detailOrigin, tab }: Pick<State, 'detailOrigin' | 'tab'>): Partial<State> => ({ details: [], tab: detailOrigin ?? tab, detailOrigin: null });
+
+/** The detail stack with each player found again by name in `to`; empty once a player is not there exactly once. */
+function carriedDetails(details: Detail[], from: PlayerRef[], to: PlayerRef[]): Detail[] {
+  const idIn = (player: number) => {
+    const name = from.find((ref) => ref.actorId === player)?.name;
+    const matches = to.filter((ref) => ref.name === name);
+    return name !== undefined && matches.length === 1 ? matches[0].actorId : null;
+  };
+  const carried = details.map((detail) => {
+    if (detail.kind === 'target') return detail;
+    const player = idIn(detail.player);
+    return player === null ? null : { ...detail, player };
+  });
+  return carried.some((detail) => detail === null) ? [] : (carried as Detail[]);
+}
+
+/** The pull list of the open log; `navReplace`: the move replaces the shown history step. */
+function showPullList(set: SetState, get: () => State, navReplace = false) {
+  dropPendingFight();
+  dropPendingReports(set);
+  dropPendingComparison();
+  dropReplay(set, get);
+  set({
+    view: { kind: 'start' },
+    overview: null,
+    setPulls: null,
+    setProgress: null,
+    fightLoading: false,
+    fightError: null,
+    tab: 'overview',
+    range: null,
+    deathCutoff: null,
+    overviewCutoff: null,
+    report: null, breakdown: null,
+    rangeKpis: null,
+    reportError: null,
+    reportLoading: false,
+    details: [],
+    detailOrigin: null,
+    focusDeath: null,
+    comparison: null,
+    focusRequest: 'start',
+    castsRow: null,
+    castsSort: DEFAULT_CASTS_SORT,
+    reportView: 'table',
+    zoom: null,
+    eventsOffset: {},
+    events: null,
+    timeline: null,
+    ...(navReplace ? { navReplace } : {}),
+  });
+}
+
+async function showComparison(get: () => Store, set: SetState, other: number, navReplace = false) {
+  const { view, attribution, includeOverkill, deathCutoff } = get();
+  if (view.kind !== 'fight' || other === view.fightIndex) return;
+  const [a, b] = other < view.fightIndex ? [other, view.fightIndex] : [view.fightIndex, other];
+  set({
+    comparison: { a, b, data: null, loading: true, error: null, reportAttribution: attribution, reportIncludeOverkill: includeOverkill, reportDeathCutoff: deathCutoff },
+    focusRequest: 'compare',
+    ...(navReplace ? { navReplace } : {}),
+  });
+  await loadComparison(get, set);
+}
+
+async function hideComparison(get: () => Store, set: SetState, navReplace = false) {
+  const comparison = get().comparison;
+  if (!comparison) return;
+  dropPendingComparison();
+  set({ comparison: null, focusRequest: 'fight', ...(navReplace ? { navReplace } : {}) });
+  const { attribution, includeOverkill, deathCutoff } = get();
+  const changed = comparison.reportAttribution !== attribution || comparison.reportIncludeOverkill !== includeOverkill || comparison.reportDeathCutoff !== deathCutoff;
+  if (changed) await loadReport(get, set);
 }
 
 /** Writes what `load` brings for the pull or set load `request`, unless another load has started since. */
@@ -1007,10 +1140,10 @@ async function loadReport(get: () => State & Actions, set: SetState) {
       const shown = get().details;
       const last = shown[shown.length - 1];
       if (report.tab === 'target' && last?.kind === 'target' && last.name === '') {
-        set({ report, breakdown, details: [...shown.slice(0, -1), { kind: 'target', name: report.data.name }] });
+        set({ report, breakdown, details: [...shown.slice(0, -1), { kind: 'target', name: report.data.name }], navReplace: true });
       } else if (report.tab === 'ability' && last?.kind === 'ability' && last.spellId === report.data.spellId && last.spellName !== report.data.spellName) {
         // Pin the ability's name: the pull overview knows only its own spells.
-        set({ report, breakdown, details: [...shown.slice(0, -1), { ...last, spellName: report.data.spellName }] });
+        set({ report, breakdown, details: [...shown.slice(0, -1), { ...last, spellName: report.data.spellName }], navReplace: true });
       } else {
         set({ report, breakdown });
       }
@@ -1171,7 +1304,7 @@ function showGrownLog(get: () => Store, set: SetState, grown: LogView) {
   if (update.jumpTo !== null) void followToFight(get, set, update.jumpTo);
   else if (update.reload && view.kind === 'fight') void rereadShownFight(get, set, view.fightIndex);
   else if (update.set) void followSet(get, set, update.set);
-  else if (update.shownVanished) get().backToPulls();
+  else if (update.shownVanished) showPullList(set, get, true);
 }
 
 /** The size grows on every tick; a new `log` for it alone would re-render the open pull each time. */
@@ -1181,20 +1314,11 @@ function sameLogButSize(shown: LogView, grown: LogView): boolean {
 
 /** Moves on to a new pull like `openFight`, but keeps the tab, the report view and the death cutoff where the pull offers them. */
 async function followToFight(get: () => Store, set: SetState, fightIndex: number) {
-  const { log, tab, reportView, deathCutoff } = get();
+  const { log } = get();
   if (!log) return;
-  const view: View = { kind: 'fight', fightIndex };
   const liveNotice = liveNoticeOf(log.fights, fightIndex);
-  const request = startFightLoad(set, get, view);
-  const target = { log, view };
-  // Not a navigation of the user's: focus stays where it is.
-  set({
-    tab: tabOffered(target, tab) ? tab : 'overview',
-    reportView,
-    deathCutoff: cutoffOffered(target) ? deathCutoff : null,
-    focusRequest: null,
-    liveNotice,
-  });
+  const request = startFightLoad(set, get, { kind: 'fight', fightIndex }, 'live');
+  set({ liveNotice });
   await settleFightLoad(set, request, async () => {
     const filter = reportFilter(get());
     return { overview: await api.quickOverview(log.id, fightIndex, filter), overviewCutoff: filter.deathCutoff };
@@ -1220,7 +1344,7 @@ async function rereadShownFight(get: () => Store, set: SetState, fightIndex: num
 
 /** Shows the open set with its changed pulls; its figures are read again, overview included. */
 async function followSet(get: () => Store, set: SetState, grown: PullSet) {
-  set({ view: { kind: 'set', set: grown } });
+  set({ view: { kind: 'set', set: grown }, navReplace: true });
   setOverviewShown = null;
   setCache = { fightRequest, results: new Map(), pending: new Map() };
   await loadReport(get, set);
@@ -1389,39 +1513,79 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     await settleFightLoad(set, request, () => readSetOverview(set, log.id, chosen, reportFilter(get()), () => request === fightRequest));
   },
 
+  async switchTo(view) {
+    const { log, overview, view: shown, fightLoading } = get();
+    if (!log || sameView(view, shown)) return;
+    if (overview) detailRoster = overview.players;
+    const from = detailRoster ?? [];
+    // A switched pull still loading has not corrected its step yet: this one takes its place.
+    const request = startFightLoad(set, get, view, 'page', fightLoading && switchRequest === fightRequest ? { navReplace: true } : {});
+    switchRequest = request;
+    const current = () => request === fightRequest;
+    if (view.kind === 'set') {
+      await settleFightLoad(set, request, () => readSetOverview(set, log.id, view.set, reportFilter(get()), current));
+    } else {
+      await settleFightLoad(set, request, async () => {
+        const filter = reportFilter(get());
+        const loaded = await api.quickOverview(log.id, view.fightIndex, filter);
+        if (current()) detailRoster = loaded.players;
+        const { details } = get();
+        const carried = carriedDetails(details, from, loaded.players);
+        const moved = JSON.stringify(carried) !== JSON.stringify(details);
+        const pages = carried.length > 0 ? { details: carried } : tabPage(get());
+        return { overview: loaded, overviewCutoff: filter.deathCutoff, ...(moved ? { ...pages, navReplace: true } : {}) };
+      });
+    }
+    if (!current() || !get().overview) return;
+    await loadReport(get, set);
+    const top = get().details.at(-1);
+    // The engine's answer for a pull without that enemy (reports.rs): the tab shows instead; other errors stay.
+    if (current() && top?.kind === 'target' && get().reportError?.includes(`No enemy named ${top.name} in this pull`)) {
+      set({ ...tabPage(get()), reportError: null, navReplace: true });
+      await loadReport(get, set);
+    }
+  },
+
+  async restoreNav(nav) {
+    const restore = ++navRequest;
+    const { log, view, comparison } = get();
+    if (!log || nav.logId !== log.id || nav.view.kind === 'start') {
+      showPullList(set, get, true);
+      return;
+    }
+    const page = { tab: nav.tab, details: nav.details, detailOrigin: nav.detailOrigin, navReplace: true };
+    const focusRequest: FocusTarget = nav.details.length > 0 ? 'page' : 'tab';
+    if (!sameView(nav.view, view)) {
+      const shown = nav.view;
+      detailRoster = null;
+      const target = { log, view: shown };
+      const kept = { reportView: shown.kind === 'set' ? 'table' : nav.reportView, deathCutoff: cutoffOffered(target) ? nav.deathCutoff : null } as const;
+      const request = startFightLoad(set, get, shown, 'page', { ...page, ...kept, focusRequest: nav.details.length > 0 ? 'page' : 'fight' });
+      const current = () => request === fightRequest;
+      await settleFightLoad(set, request, async () =>
+        shown.kind === 'set'
+          ? readSetOverview(set, log.id, shown.set, reportFilter(get()), current)
+          : { overview: await api.quickOverview(log.id, shown.fightIndex, reportFilter(get())) },
+      );
+      if (!current() || !get().overview) return;
+    } else {
+      if (comparison && !nav.comparison) await hideComparison(get, set, true);
+      if (restore !== navRequest) return;
+      set({ ...page, report: null, breakdown: null, events: null, timeline: null, reportError: null, focusRequest });
+    }
+    const opensComparison = nav.comparison !== null && JSON.stringify(navOf(get()).comparison) !== JSON.stringify(nav.comparison);
+    // The pull's page loads under the comparison too: closing it shows that page.
+    const pageLoad = loadReport(get, set);
+    if (nav.comparison && opensComparison) {
+      const { view: shown } = get();
+      const other = shown.kind === 'fight' && shown.fightIndex === nav.comparison.a ? nav.comparison.b : nav.comparison.a;
+      await showComparison(get, set, other, true);
+    }
+    await pageLoad;
+  },
+
   backToPulls() {
-    dropPendingFight();
-    dropPendingReports(set);
-    dropPendingComparison();
-    dropReplay(set, get);
-    set({
-      view: { kind: 'start' },
-      overview: null,
-      setPulls: null,
-      setProgress: null,
-      fightLoading: false,
-      fightError: null,
-      tab: 'overview',
-      range: null,
-      deathCutoff: null,
-      overviewCutoff: null,
-      report: null, breakdown: null,
-      rangeKpis: null,
-      reportError: null,
-      reportLoading: false,
-      details: [],
-      detailOrigin: null,
-      focusDeath: null,
-      comparison: null,
-      focusRequest: 'start',
-      castsRow: null,
-      castsSort: DEFAULT_CASTS_SORT,
-      reportView: 'table',
-      zoom: null,
-      eventsOffset: {},
-      events: null,
-      timeline: null,
-    });
+    showPullList(set, get);
   },
 
   cancelSet() {
@@ -1589,8 +1753,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   },
 
   async closeDetail() {
-    const { detailOrigin, tab } = get();
-    set({ details: [], tab: detailOrigin ?? tab, detailOrigin: null, report: null, breakdown: null, reportError: null, focusRequest: 'tab' });
+    set({ ...tabPage(get()), report: null, breakdown: null, reportError: null, focusRequest: 'tab' });
     await loadReport(get, set);
   },
 
@@ -1599,24 +1762,11 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   },
 
   async openComparison(other) {
-    const { view, attribution, includeOverkill, deathCutoff } = get();
-    if (view.kind !== 'fight' || other === view.fightIndex) return;
-    const [a, b] = other < view.fightIndex ? [other, view.fightIndex] : [view.fightIndex, other];
-    set({
-      comparison: { a, b, data: null, loading: true, error: null, reportAttribution: attribution, reportIncludeOverkill: includeOverkill, reportDeathCutoff: deathCutoff },
-      focusRequest: 'compare',
-    });
-    await loadComparison(get, set);
+    await showComparison(get, set, other);
   },
 
   async closeComparison() {
-    const comparison = get().comparison;
-    if (!comparison) return;
-    dropPendingComparison();
-    set({ comparison: null, focusRequest: 'fight' });
-    const { attribution, includeOverkill, deathCutoff } = get();
-    const changed = comparison.reportAttribution !== attribution || comparison.reportIncludeOverkill !== includeOverkill || comparison.reportDeathCutoff !== deathCutoff;
-    if (changed) await loadReport(get, set);
+    await hideComparison(get, set);
   },
 
   async setAttribution(attribution) {

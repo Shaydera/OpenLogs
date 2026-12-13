@@ -29,12 +29,14 @@ import './styles/theme.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { startNavHistory } from './navHistory';
 import { applyTheme, readTheme, readThemeMode } from './theme';
 import { applyUiScale, currentAutoScale, effectiveScale, readUiSize } from './uiScale';
 
 // Before the first render, so the stored theme paints from the start.
 applyTheme(readTheme(), readThemeMode());
 applyUiScale(effectiveScale(currentAutoScale(), readUiSize()));
+startNavHistory();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

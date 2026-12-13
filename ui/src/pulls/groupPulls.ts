@@ -1,5 +1,5 @@
 import type { BossProgress, CombatInfo, FightRow, KeyInfo, KeyTimer, PullSet, PullSetKind, RunInfo } from '../api/types';
-import { formatDuration, formatInteger, formatKeystoneLevel, formatSeconds } from '../i18n/format';
+import { formatDuration, formatInteger, formatKeystoneLevel, formatPercent, formatSeconds } from '../i18n/format';
 import { t } from '../i18n/i18n';
 
 /** Non-kills shorter than this are "aborted" and can be hidden. */
@@ -137,6 +137,12 @@ export function spokenCombatName(name: string, more: number): string {
 /** An aborted pull lasts seconds: `0.4 s` instead of `0:00`. */
 export function pullTime(durationMs: number, aborted: boolean): string {
   return aborted ? formatSeconds(durationMs) : formatDuration(durationMs);
+}
+
+/** Boss HP at the end of a pull: `0.0%` for a kill, `—` where the log has none. */
+export function bossHpLabel(pull: Pick<PullView, 'status' | 'bossHpPercent'>): string {
+  if (pull.status === 'kill') return formatPercent(0);
+  return pull.bossHpPercent !== null ? formatPercent(pull.bossHpPercent) : '—';
 }
 
 /** A boss pull's time as shown, by default its whole length. */
@@ -380,4 +386,24 @@ export function comparablePulls(fights: FightRow[], current: FightRow): PullView
   // Mythic+ boss pulls stay out, also when their run is missing (logging started mid-key).
   if (!isGroupedBossPull(current) || current.difficulty === MYTHIC_PLUS_DIFFICULTY) return [];
   return bossPulls(fights, current).filter((view) => view.index !== current.index && view.status !== 'aborted');
+}
+
+/** The pulls before and after `fightIndex` in the list the pull list shows it in; a run or a hidden pull has none. */
+export function pullSteps(fights: FightRow[], hideAborted: boolean, fightIndex: number): { prev: number | null; next: number | null } {
+  const fight = fights.find((candidate) => candidate.index === fightIndex);
+  const siblings = fight ? stepList(fights, hideAborted, fight) : [];
+  const at = siblings.indexOf(fightIndex);
+  if (at === -1) return { prev: null, next: null };
+  return { prev: siblings[at - 1] ?? null, next: siblings[at + 1] ?? null };
+}
+
+function stepList(fights: FightRow[], hideAborted: boolean, fight: FightRow): number[] {
+  if (fight.run !== null) return [];
+  if (fight.runIndex !== null) {
+    const run = groupRuns(fights, hideAborted).find((candidate) => candidate.index === fight.runIndex);
+    return run?.entries.flatMap((entry) => (entry.kind === 'boss' ? [entry.pull.index] : entry.pulls.map((pull) => pull.index))) ?? [];
+  }
+  if (isCombatPull(fight)) return combatPulls(fights, hideAborted).map((pull) => pull.index);
+  const group = groupPulls(fights, hideAborted).find((candidate) => candidate.pulls.some((pull) => pull.index === fight.index));
+  return group?.pulls.map((pull) => pull.index) ?? [];
 }

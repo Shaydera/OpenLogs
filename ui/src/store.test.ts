@@ -22,7 +22,7 @@ import {
 } from './test/reportFixtures';
 import { eventsPageFixture, timelineFixture } from './test/viewFixtures';
 import { currentDataGame } from './currentGame';
-import { type FightTab, initialState, useApp } from './store';
+import { type FightTab, initialState, navOf, tabOffered, useApp } from './store';
 
 const playerOverviewStub = { player: playerDetailFixture.player, roster: playerDetailFixture.roster } as PlayerOverview;
 
@@ -218,6 +218,131 @@ describe('logs and pulls', () => {
       castsRow: null,
       castsSort: { key: 'amount', desc: true },
     });
+  });
+});
+
+describe('switching pulls', () => {
+  // The same players under other actor ids: ids belong to their pull.
+  const SECOND_PULL: QuickOverview = { ...overviewFixture, players: overviewFixture.players.map((player) => ({ ...player, actorId: player.actorId + 10 })) };
+  const overviewOf = (fightIndex: number) => (fightIndex === 2 ? SECOND_PULL : overviewFixture);
+
+  beforeEach(() => {
+    vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) => overviewOf(fightIndex));
+  });
+
+  it('keeps the tab, report view and death cutoff and resets filters and range', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().setReportView('timeline');
+    await useApp.getState().setDeathCutoff(3);
+    await useApp.getState().select('source', { kind: 'player', actorId: 2 });
+    await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState()).toMatchObject({
+      view: { kind: 'fight', fightIndex: 2 },
+      tab: 'damage',
+      reportView: 'timeline',
+      deathCutoff: 3,
+      range: null,
+      filters: { perspective: 'friendly', own: [], other: [], ability: [] },
+    });
+    expect(api.damageDoneReport).toHaveBeenLastCalledWith(LOG.id, 2, { ...WHOLE_PULL, deathCutoff: 3 });
+  });
+
+  it("keeps a player page under the player's id in the new pull", async () => {
+    await openPull();
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 12 }]);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 2, 12, 'healing', WHOLE_PULL, OPEN);
+  });
+
+  it('drops to the tab when the player is not in the new pull', async () => {
+    vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) =>
+      fightIndex === 2 ? { ...SECOND_PULL, players: SECOND_PULL.players.filter((player) => player.name !== 'Pyrrin') } : overviewFixture,
+    );
+    await openPull();
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+    vi.mocked(api.playerDetail).mockClear();
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState()).toMatchObject({ tab: 'healing', details: [] });
+    expect(api.playerDetail).not.toHaveBeenCalled();
+    expect(api.healingReport).toHaveBeenLastCalledWith(LOG.id, 2, WHOLE_PULL);
+  });
+
+  it('drops an enemy page the new pull does not have', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().openTarget(ENEMY);
+    vi.mocked(api.targetDetail).mockRejectedValueOnce(new Error(`No enemy named ${ENEMY} in this pull`));
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState()).toMatchObject({ tab: 'damage', details: [], reportError: null, report: { tab: 'damage' } });
+    expect(api.damageDoneReport).toHaveBeenLastCalledWith(LOG.id, 2, WHOLE_PULL);
+  });
+
+  it('keeps an enemy page whose report fails for another reason', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().openTarget(ENEMY);
+    vi.mocked(api.targetDetail).mockRejectedValueOnce(new Error('The log could not be read'));
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(useApp.getState()).toMatchObject({ details: [{ kind: 'target', name: ENEMY }], reportError: 'Error: The log could not be read' });
+  });
+
+  it('closing a player page opened from the replay ends on a tab the new pull offers', async () => {
+    const pull = (index: number, run: FightRow['run']) => ({ index, name: 'Boss', run, runIndex: null, combat: null }) as unknown as FightRow;
+    const WITH_RUN: LogView = { ...LOG, fights: [pull(1, null), pull(2, { key: null, instanceId: 230, killedBosses: 0, running: false, provisional: false })] };
+    vi.mocked(api.openLog).mockResolvedValue(WITH_RUN);
+    await openPull();
+    await useApp.getState().setTab('replay');
+    await useApp.getState().openPlayer(2);
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+
+    await useApp.getState().closeDetail();
+    expect(tabOffered(useApp.getState(), useApp.getState().tab)).toBe(true);
+  });
+
+  it('a switch right after going back to another pull never shows another player', async () => {
+    // Pull 2 lists the same names one id further on, so an id read through the wrong roster names someone else.
+    const shifted: QuickOverview = { ...overviewFixture, players: overviewFixture.players.map((player) => ({ ...player, actorId: player.actorId + 1 })) };
+    vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) => (fightIndex === 2 ? shifted : overviewFixture));
+    await openPull();
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+    const first = navOf(useApp.getState());
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 3 });
+
+    vi.mocked(api.quickOverview).mockReturnValueOnce(new Promise<never>(() => {}));
+    void useApp.getState().restoreNav(first);
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 4 });
+    const shown = useApp.getState().details;
+    expect(shown.length === 0 || (shown[0].kind === 'player' && shown[0].player === 2)).toBe(true);
+  });
+
+  it('ends on the last of two quick switches', async () => {
+    await openPull();
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+    const second = deferred<QuickOverview>();
+    const third = deferred<QuickOverview>();
+    vi.mocked(api.quickOverview).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise);
+
+    const toSecond = useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    const toThird = useApp.getState().switchTo({ kind: 'fight', fightIndex: 3 });
+    third.resolve(overviewFixture);
+    await toThird;
+    second.resolve(SECOND_PULL);
+    await toSecond;
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, overview: overviewFixture, details: [{ kind: 'player', player: 2 }] });
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 3, 2, 'healing', WHOLE_PULL, OPEN);
   });
 });
 
@@ -1726,6 +1851,16 @@ describe('live refresh', () => {
     expect(api.quickOverview).toHaveBeenLastCalledWith(LIVE.id, 3, cut);
     expect(api.deathsReport).toHaveBeenLastCalledWith(LIVE.id, 3, cut, OPEN);
     expect(s).toMatchObject({ overview: overviewFixture, overviewCutoff: 3, report: { tab: 'deaths', data: deathsReportFixture }, timeline: timelineFixture });
+  });
+
+  it('moves on from a page of the newest pull to its tab, marked as a move that replaces the history step', async () => {
+    await useApp.getState().openLog(chosen(LIVE));
+    await useApp.getState().openFight(2);
+    await useApp.getState().setTab('healing');
+    await useApp.getState().openPlayer(2);
+    vi.mocked(api.followLog).mockResolvedValueOnce(GROWN);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, tab: 'healing', details: [], navReplace: true });
   });
 
   it('reads a shown running run again where it is when one of its pulls arrives', async () => {

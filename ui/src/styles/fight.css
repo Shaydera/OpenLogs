@@ -28,6 +28,7 @@
 .crumbs {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   font-size: 13px;
   color: var(--muted);
@@ -43,6 +44,112 @@
 }
 .crumb-current {
   color: var(--text);
+}
+/* The pull level of the breadcrumb: ‹ menu › and the menu of every pull of the log. */
+.crumb-pull {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.crumb-step,
+.crumb-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+.crumb-step {
+  width: 28px;
+  padding: 0;
+}
+.crumb-step:hover:not(:disabled),
+.crumb-menu:hover,
+.crumb-menu[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.crumb-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.crumb-menu {
+  gap: 6px;
+  padding: 0 8px 0 10px;
+  color: var(--text);
+  border-color: var(--line-strong);
+  background: var(--panel);
+}
+.crumb-menu.crumb-menu-chevron {
+  width: 28px;
+  padding: 0;
+}
+.crumb-menu svg {
+  transition: transform 0.12s;
+}
+.crumb-menu[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+  color: var(--accent-hover);
+}
+.pull-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 800px;
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: var(--panel-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow) 45%, transparent);
+  font-size: 14px;
+  color: var(--text);
+}
+.pull-menu > * {
+  flex-shrink: 0;
+}
+.pull-menu .boss-head {
+  padding: 10px 14px;
+}
+.pull-menu .boss-name {
+  font-size: 18px;
+}
+.pull-menu .pull {
+  min-height: 38px;
+}
+.pull-menu .pull[aria-current='true'],
+.pull-menu .set-button[aria-current='true'] {
+  background: var(--accent-tint-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.combat-fold {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: 500 14px var(--font-text);
+  text-align: left;
+  cursor: pointer;
+}
+.combat-fold:hover {
+  background: var(--hover);
 }
 .fight-head {
   display: flex;
