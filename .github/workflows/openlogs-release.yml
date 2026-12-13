@@ -40,18 +40,59 @@ jobs:
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      exported: ${{ steps.export.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Use a game data package uploaded today
+        id: today
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/game-data-package.py download ui/public/game-data --uploaded-today
       - name: Export game data from wago.tools
+        id: export
+        if: steps.today.outputs.found != 'true'
+        continue-on-error: true
         run: cargo run --locked --release -p openlogs-cli -- export-game-data ui/public/game-data
+      - name: Fall back to the last uploaded game data package
+        if: steps.export.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/game-data-package.py download ui/public/game-data
       - uses: actions/upload-artifact@v4
         with:
           name: openlogs-game-data
           path: ui/public/game-data/
           if-no-files-found: error
           retention-days: 1
+
+  # Keeps the fallback package as fresh as the last export that got every table.
+  refresh-game-data:
+    needs: game-data
+    if: needs.game-data.outputs.exported == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: openlogs-game-data
+          path: game-data
+      - name: Replace the fallback game data package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/game-data-package.py upload game-data
 
   rust-tests:
     needs: validate
