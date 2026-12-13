@@ -3,7 +3,7 @@ import type { Breakdown, BreakdownRow, Dimension, GroupedRow } from '../../api/t
 import { formatScaled, formatShare } from '../../i18n/format';
 import { type MessageKey, t } from '../../i18n/i18n';
 import { spellIcon } from '../../icons';
-import { type MetricTab, useApp } from '../../store';
+import { focusedPlayer, type MetricTab, useApp } from '../../store';
 import { GameIcon, MonogramTile } from '../GameIcon';
 import { rowLabel, rowPet, showOnlyLabel } from '../filters/labels';
 import { NoMatch } from '../filters/NoMatch';
@@ -81,6 +81,7 @@ export function BreakdownPanel(props: Props) {
   const showOnly = useApp((s) => s.showOnly);
   const focusPlayer = useApp((s) => s.focusPlayer);
   const hasPlayerPages = useApp((s) => s.view.kind !== 'set');
+  const focused = useApp(focusedPlayer);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [splitDimension, setSplitDimension] = useState<Dimension | null>(null);
   const roster = rosterIndex(breakdown.roster);
@@ -88,7 +89,10 @@ export function BreakdownPanel(props: Props) {
   const selected = breakdown.rows.find((r) => keyOf(r) === selectedKey) ?? breakdown.rows[0];
   const splits = selected?.splits.filter((s) => breakdown.side.includes(s.dimension)) ?? [];
   const split = splits.find((s) => s.dimension === splitDimension) ?? splits[0];
-  const playerPageOf = (row: BreakdownRow) => (hasPlayerPages ? playerIdOf(row) : null);
+  const playerPageOf = (row: BreakdownRow) => {
+    const player = hasPlayerPages ? playerIdOf(row) : null;
+    return player === focused ? null : player;
+  };
   const selectedPlayer = selected ? playerPageOf(selected) : null;
   const narrowable = (row: BreakdownRow) => scope[breakdown.group].length === 0 && !(row.key.kind === 'ability' && row.key.rowKind === 'unmatched');
   const narrowTo = (row: BreakdownRow) => void showOnly(breakdown.group, row);
@@ -248,7 +252,8 @@ export function BreakdownPanel(props: Props) {
           </div>
           <SideActions
             showOnlyLabel={showOnlyLabel(selected)}
-            onOpenPlayer={selectedPlayer !== null ? () => void focusPlayer(selectedPlayer) : undefined}
+            onFocus={selectedPlayer !== null ? () => void focusPlayer(selectedPlayer) : undefined}
+            playerName={rowLabel(selected)}
             onShowOnly={narrowable(selected) ? () => narrowTo(selected) : undefined}
           />
           {splits.length > 1 && (

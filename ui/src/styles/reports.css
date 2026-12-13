@@ -146,9 +146,13 @@
   gap: 8px;
   padding: 0 16px 12px;
 }
-.side-open-player {
-  flex: 1 1 auto;
-  max-width: 320px;
+.side-focus {
+  flex: 1 1 100%;
+}
+.side-focus-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 12px;
 }
 .link-accent {
   margin-left: auto;

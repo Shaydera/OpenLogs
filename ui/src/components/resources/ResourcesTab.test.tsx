@@ -23,7 +23,7 @@ describe('ResourcesTab', () => {
     const mana = screen.getByRole('region', { name: 'Mana' });
     expect(within(mana).getByRole('group', { name: 'Mana key figures' })).toHaveTextContent('Average82.50%Minimum50.00%Time at cap10.0 sGained50.00kWasted10.00k');
     expect(within(within(mana).getByRole('table', { name: 'Gains of Mana' })).getAllByRole('row')[1]).toHaveTextContent('Evocation50.00k10.00k');
-    await userEvent.click(screen.getByRole('button', { name: 'Player details →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Focus on Faelan' }));
     expect(focusPlayer).toHaveBeenCalledWith(4);
     await userEvent.click(rows[1]);
     expect(screen.getByRole('heading', { level: 2, name: 'Wendel · resources' })).toBeInTheDocument();
@@ -69,7 +69,7 @@ describe('ResourcesTab', () => {
         ['VSVenomous Snapper #1Health70.00%', null],
       ]);
       expect(screen.getByRole('heading', { level: 2, name: "Ula'tek #1 · resources" })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Player details →' })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Focus on/ })).toBeNull();
 
       rows[2].focus();
       await userEvent.keyboard('{Enter}');

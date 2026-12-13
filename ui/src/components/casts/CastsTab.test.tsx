@@ -10,14 +10,12 @@ vi.mock('../../api/client', () => ({ api: {} }));
 
 const focusPlayer = vi.fn(async () => {});
 const openAbilityOf = vi.fn(async () => {});
-const select = vi.fn(async () => {});
 
 beforeEach(() => {
   localStorage.clear();
-  useApp.setState({ ...initialState(), tab: 'casts', focusPlayer, openAbilityOf, select, filterOptions: vi.fn(async () => []) });
+  useApp.setState({ ...initialState(), tab: 'casts', focusPlayer, openAbilityOf, filterOptions: vi.fn(async () => []) });
   focusPlayer.mockClear();
   openAbilityOf.mockClear();
-  select.mockClear();
 });
 
 const list = () => screen.getByRole('group', { name: 'Casts by player' });
@@ -36,10 +34,8 @@ describe('CastsTab', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Rejuvenation' }));
     expect(openAbilityOf).toHaveBeenCalledWith(2, 774, 'healing');
     expect(screen.queryByRole('button', { name: 'Regrowth' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Open player details' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Focus on Pyrrin' }));
     expect(focusPlayer).toHaveBeenCalledWith(2);
-    await userEvent.click(screen.getByRole('button', { name: 'Show only Pyrrin' }));
-    expect(select).toHaveBeenCalledWith('source', { kind: 'player', actorId: 2 });
     await userEvent.click(within(list()).getByText('Faelan'));
     expect(focusPlayer).toHaveBeenLastCalledWith(4);
     expect(within(list()).getByRole('button', { name: /Pyrrin/ })).toHaveAttribute('aria-pressed', 'true');
@@ -59,8 +55,8 @@ describe('CastsTab', () => {
     expect(spellRows('Pyrrin').map((row) => cells(row)[1])).toEqual(['Rejuvenation', 'Regrowth']);
   });
 
-  it("shows one selected player's spells as the table, without a list of casters", async () => {
-    useApp.setState({ filters: { ...initialState().filters, own: [{ kind: 'player', actorId: 2 }] } });
+  it("shows the focused player's spells as the table, without a list of casters", () => {
+    useApp.setState({ view: { kind: 'fight', fightIndex: 1 }, filters: { ...initialState().filters, own: [{ kind: 'player', actorId: 2 }] } });
     const spells = pyrrin.splits[0].rows.map((row) => ({ ...row, perSecond: 0, splits: [] }));
     const narrowed: CastsReport = {
       ...castsReportFixture,
@@ -70,8 +66,6 @@ describe('CastsTab', () => {
     expect(screen.queryByRole('group', { name: 'Casts by player' })).toBeNull();
     expect(screen.getByRole('heading', { level: 2, name: 'Pyrrin · spell casts' })).toBeInTheDocument();
     expect(spellRows('Pyrrin').map((row) => cells(row)[1])).toEqual(['Rejuvenation', 'Regrowth']);
-    await userEvent.click(screen.getByRole('button', { name: 'Player details →' }));
-    expect(focusPlayer).toHaveBeenCalledWith(2);
   });
 
   it('lists who cast a selected ability, without a spell table', () => {

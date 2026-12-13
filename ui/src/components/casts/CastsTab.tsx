@@ -3,7 +3,7 @@ import type { BreakdownRow, CastExtra, CastsReport, GroupedRow, PlayerRef } from
 import { spellIcon } from '../../icons';
 import { formatCpm, formatDuration, formatInteger, formatOrdinal, formatShare } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
-import { type CastsSortKey, pullCutDeath, useApp } from '../../store';
+import { type CastsSortKey, focusedPlayer, pullCutDeath, useApp } from '../../store';
 import { GameIcon, MonogramTile } from '../GameIcon';
 import { rowLabel, rowValue, valueLabel } from '../filters/labels';
 import { NoMatch } from '../filters/NoMatch';
@@ -65,8 +65,10 @@ export function CastsTab({ report }: { report: CastsReport }) {
   const selectRow = useApp((s) => s.selectCastsRow);
   const select = useApp((s) => s.select);
   const focusPlayer = useApp((s) => s.focusPlayer);
+  const focused = useApp(focusedPlayer);
   const inSet = useApp((s) => s.view.kind === 'set');
-  const openPlayerOf = inSet ? undefined : (player: number) => void focusPlayer(player);
+  const focusOn = inSet ? undefined : (player: number) => void focusPlayer(player);
+  const offersFocus = (player: number | null): player is number => focusOn !== undefined && player !== null && player !== focused;
   const roster = useMemo(
     () => new Map([...(overview ? playerIndex(overview) : []), ...rosterIndex(breakdown.roster)]),
     [overview, breakdown.roster],
@@ -114,7 +116,8 @@ export function CastsTab({ report }: { report: CastsReport }) {
         rows={breakdown.rows}
         selected={selected}
         onSelect={selectable ? selectRow : undefined}
-        onOpenPlayer={openPlayerOf}
+        onFocusPlayer={focusOn}
+        offersFocus={offersFocus}
         roster={roster}
         cpm={cpm}
         caption={caption}
@@ -132,7 +135,7 @@ export function CastsTab({ report }: { report: CastsReport }) {
           sub={t('casts.spellCount', { count: lines.length })}
           suffix={t('casts.spellCasts')}
           cpm={cpm}
-          onOpenPlayer={player !== null && openPlayerOf ? () => openPlayerOf(player) : undefined}
+          onFocus={offersFocus(player) ? () => focusOn?.(player) : undefined}
           onShowOnly={() => void select('source', rowValue(selected.key))}
         >
           <SpellTable lines={lines} player={player} label={t('casts.tableLabel', { name: rowLabel(selected) })} cpm={cpm} roster={roster} />
@@ -148,7 +151,8 @@ export function CastsTab({ report }: { report: CastsReport }) {
         <SidePanel row={selected} roster={roster} sub="" cpm={cpm} onShowOnly={() => void select('ability', rowValue(selected.key))}>
           <CasterList
             rows={casters}
-            onOpenPlayer={openPlayerOf}
+            onFocusPlayer={focusOn}
+            offersFocus={offersFocus}
             roster={roster}
             cpm={cpm}
             caption={caption}
@@ -179,14 +183,6 @@ export function CastsTab({ report }: { report: CastsReport }) {
               {' · '}
               <span className="num value-text">{cpm(breakdown.total)}</span>{' '}
               {t(onePlayer === null && friendly && breakdown.group === 'source' ? 'casts.raidCpm' : 'casts.cpm')}
-              {onePlayer !== null && openPlayerOf && (
-                <>
-                  {' · '}
-                  <button type="button" className="link-accent" onClick={() => openPlayerOf(onePlayer)}>
-                    {t('report.playerDetails')}
-                  </button>
-                </>
-              )}
             </span>
           }
         />
@@ -214,13 +210,14 @@ function CasterList(props: {
   rows: (BreakdownRow | GroupedRow)[];
   selected?: GroupedRow;
   onSelect?: (key: string) => void;
-  onOpenPlayer?: (player: number) => void;
+  onFocusPlayer?: (player: number) => void;
+  offersFocus: (player: number | null) => player is number;
   roster: Map<number, PlayerRef>;
   cpm: (casts: number) => string;
   caption: string;
   label: string;
 }) {
-  const { rows, selected, onSelect, onOpenPlayer, roster, cpm, caption, label } = props;
+  const { rows, selected, onSelect, onFocusPlayer, offersFocus, roster, cpm, caption, label } = props;
   const top = Math.max(1, ...rows.map((r) => r.amount));
   return (
     <div className="scroll-x">
@@ -238,19 +235,19 @@ function CasterList(props: {
           const info = player !== null ? roster.get(player) : undefined;
           const colour = rowColor(row, roster);
           const spells = 'splits' in row ? row.splits.find((s) => s.dimension === 'ability')?.rows.length : undefined;
-          const openOnName = onOpenPlayer && player !== null ? () => onOpenPlayer(player) : undefined;
+          const focusOnName = onFocusPlayer && offersFocus(player) ? () => onFocusPlayer(player) : undefined;
           const cells = (
             <>
               {rowIcon(row, roster)}
               {/* Mouse only: a control inside the row button would be nested interactive content. */}
               <span
-                className={openOnName ? 'cast-name rrow-name-link opens-player' : 'cast-name'}
+                className={focusOnName ? 'cast-name rrow-name-link opens-player' : 'cast-name'}
                 style={colour ? { color: colour } : undefined}
                 onClick={
-                  openOnName
+                  focusOnName
                     ? (event) => {
                         event.stopPropagation();
-                        openOnName();
+                        focusOnName();
                       }
                     : undefined
                 }
@@ -348,11 +345,11 @@ function SidePanel(props: {
   sub: string;
   suffix?: string;
   cpm: (casts: number) => string;
-  onOpenPlayer?: () => void;
+  onFocus?: () => void;
   onShowOnly: () => void;
   children: ReactNode;
 }) {
-  const { row, roster, sub, suffix, cpm, onOpenPlayer, onShowOnly, children } = props;
+  const { row, roster, sub, suffix, cpm, onFocus, onShowOnly, children } = props;
   const player = playerOf(row);
   const spec = player !== null ? roster.get(player)?.specName : null;
   const colour = rowColor(row, roster);
@@ -379,7 +376,7 @@ function SidePanel(props: {
           </span>
         </div>
       </div>
-      <SideActions showOnlyLabel={t('breakdown.showOnly', { name: rowLabel(row) })} onOpenPlayer={onOpenPlayer} onShowOnly={onShowOnly} />
+      <SideActions showOnlyLabel={t('breakdown.showOnly', { name: rowLabel(row) })} onFocus={onFocus} playerName={rowLabel(row)} onShowOnly={onShowOnly} />
       {children}
     </section>
   );
