@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '../../i18n/i18n';
 import { comparisonFixture } from '../../test/compareFixture';
-import { durationDelta, kpiRows, phaseRows } from './compareData';
+import type { PullView } from '../../pulls/groupPulls';
+import { durationDelta, kpiRows, phaseRows, pullOptionLabel } from './compareData';
 
 const { a, b } = comparisonFixture;
 
@@ -42,5 +43,12 @@ describe('phaseRows', () => {
       { label: 'Phase 1', a: 0, b: 0 },
       { label: 'Burn', a: 90_000, b: null },
     ]);
+  });
+});
+
+describe('pullOptionLabel', () => {
+  it('names the pull with result, length, boss HP and start time', () => {
+    const wipe: PullView = { index: 29, n: 3, status: 'wipe', durationMs: 168_700, bossHpPercent: 57.7, hpBarPercent: 42.3, playerCount: 20, startUnixMs: Date.UTC(2026, 9, 6, 13, 3, 30) };
+    expect(pullOptionLabel(wipe)).toBe('Pull #3 · Wipe · 2:48 · 57.7% · 13:03');
   });
 });

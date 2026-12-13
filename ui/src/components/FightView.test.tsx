@@ -170,10 +170,10 @@ describe('compare with…', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Compare with…' }));
     const list = screen.getByRole('list', { name: 'Compare this pull with' });
     expect(within(list).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Pull #1 · Wipe · 2:22 · 60.4%',
-      'Pull #4 · Wipe · 4:07 · 33.8%',
+      'Pull #1 · Wipe · 2:22 · 60.4% · 19:10',
+      'Pull #4 · Wipe · 4:07 · 33.8% · 19:10',
     ]);
-    await userEvent.click(within(list).getByRole('button', { name: 'Pull #1 · Wipe · 2:22 · 60.4%' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Pull #1 · Wipe · 2:22 · 60.4% · 19:10' }));
     expect(api.comparePulls).toHaveBeenLastCalledWith(PULLS.id, 1, 3, 'reattributed', false, null);
     expect(await screen.findByRole('table', { name: 'Key figures' })).toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();

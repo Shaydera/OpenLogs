@@ -1,17 +1,17 @@
 import type { Kpis, Phase } from '../../api/types';
 import {
   formatAmount,
+  formatClock,
   formatDuration,
   formatEventTime,
   formatInteger,
-  formatPercent,
   formatSignedAmount,
   formatSignedDuration,
   formatSignedInteger,
 } from '../../i18n/format';
 import type { MessageKey } from '../../i18n/i18n';
 import { t } from '../../i18n/i18n';
-import type { PullView } from '../../pulls/groupPulls';
+import { bossHpLabel, type PullView } from '../../pulls/groupPulls';
 import { phaseLabel } from '../overview/timelineGeometry';
 
 const DASH = '—';
@@ -85,19 +85,14 @@ export function phaseRows(a: Phase[], b: Phase[]): PhaseRow[] {
   return [...rows.values()].sort((x, y) => first(x) - first(y));
 }
 
-/** Boss HP at the end: 0 % for a kill, else the indexed value or "—" (as in the pull list). */
-export function endHpLabel(pull: PullView): string {
-  if (pull.status === 'kill') return formatPercent(0);
-  return pull.bossHpPercent !== null ? formatPercent(pull.bossHpPercent) : DASH;
-}
-
-/** "Pull #1 · Wipe · 2:22 · 60.4%" for the compare menu; a kill has no boss HP. */
+/** "Pull #1 · Wipe · 2:22 · 60.4% · 19:10" for the compare menu; a kill has no boss HP. */
 export function pullOptionLabel(pull: PullView): string {
   return [
     t('compare.pull', { n: pull.n }),
     t(`status.${pull.status}`),
     formatDuration(pull.durationMs),
-    pull.status === 'kill' ? null : endHpLabel(pull),
+    pull.status === 'kill' ? null : bossHpLabel(pull),
+    formatClock(pull.startUnixMs),
   ]
     .filter(Boolean)
     .join(' · ');
