@@ -1,6 +1,5 @@
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Dimension, FilterOption, PlayerRef } from '../../api/types';
-import { useDismiss } from '../../hooks/useDismiss';
 import { t } from '../../i18n/i18n';
 import { spellIcon } from '../../icons';
 import { useApp } from '../../store';
@@ -9,6 +8,7 @@ import { classColor, playerIndex } from '../overview/players';
 import { PlayerIcon } from '../reports/PlayerName';
 import { rosterIndex } from '../reports/reportData';
 import { type ScopeValue, optionLabel, optionValue } from './labels';
+import { PickerMenu, usePickerMenu } from './PickerMenu';
 import { pickerSections, selectionLabel } from './pickerModel';
 
 const INSTANCE_CHIPS = 24;
@@ -33,15 +33,9 @@ export function FilterPicker({ dimension, caption, allLabel, value, playersByRol
     return view.kind === 'fight' ? (s.log?.fights.find((f) => f.index === view.fightIndex)?.name ?? '') : '';
   });
   const inSet = useApp((s) => s.view.kind === 'set');
-  const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<FilterOption[]>([]);
-  const [query, setQuery] = useState('');
   const [expanded, setExpanded] = useState<string | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
-  const pop = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const dialogId = useId();
+  const { open, toggle, close, query, setQuery, root, button, menuId } = usePickerMenu(() => setExpanded(null));
   const roster = useMemo(
     () => new Map([...(overview ? playerIndex(overview) : []), ...rosterIndex(breakdownRoster ?? [])]),
     [overview, breakdownRoster],
@@ -57,22 +51,6 @@ export function FilterPicker({ dimension, caption, allLabel, value, playersByRol
     };
   }, [open, value, inSet, dimension, loadOptions]);
 
-  useEffect(() => {
-    if (open) search.current?.focus();
-  }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    setQuery('');
-    setExpanded(null);
-    button.current?.focus();
-  };
-  const dismiss = () => {
-    setOpen(false);
-    setQuery('');
-    setExpanded(null);
-  };
-  useDismiss(root, open, { onDismiss: dismiss, onEscape: close });
   const pick = (next: ScopeValue | null) => {
     void select(dimension, next);
     close();
@@ -80,18 +58,7 @@ export function FilterPicker({ dimension, caption, allLabel, value, playersByRol
   const sections = pickerSections(options, { roster, boss, playersByRole }, query);
   const current = value ? selectionLabel(value, options, roster) : allLabel;
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = [...(pop.current?.querySelectorAll<HTMLButtonElement>('button[data-pick]') ?? [])];
-    if (items.length === 0) return;
-    event.preventDefault();
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    const next = event.key === 'ArrowDown' ? (at + 1) % items.length : at <= 0 ? items.length - 1 : at - 1;
-    items[next].focus();
-  }
-
-  function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.key !== 'Enter') return;
+  function pickFirst() {
     const first = sections[0]?.options[0];
     if (!first) return;
     const spellId = /^[0-9]+$/.test(query.trim()) ? Number(query.trim()) : null;
@@ -106,8 +73,8 @@ export function FilterPicker({ dimension, caption, allLabel, value, playersByRol
         type="button"
         className={['dd', large && 'dd-large', value && 'dd-set'].filter(Boolean).join(' ')}
         aria-expanded={open}
-        aria-controls={open ? dialogId : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
+        aria-controls={open ? menuId : undefined}
+        onClick={toggle}
       >
         <span className="dd-caption">{caption}</span>
         <span className="dd-value">{current}</span>
@@ -118,43 +85,29 @@ export function FilterPicker({ dimension, caption, allLabel, value, playersByRol
         </button>
       )}
       {open && (
-        <div ref={pop} id={dialogId} className="picker-pop" role="dialog" aria-label={caption} tabIndex={-1} onKeyDown={onKeyDown}>
-          <input
-            ref={search}
-            type="search"
-            className="picker-search"
-            placeholder={t('picker.search')}
-            aria-label={t('picker.search')}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={onSearchKey}
-          />
-          <button type="button" data-pick className="picker-all" onClick={() => pick(null)}>
-            {allLabel}
-          </button>
-          <div className="picker-list">
-            {sections.map((section) => (
-              <section key={section.title || 'all'} aria-label={section.title || caption}>
-                {section.title && <h3 className="cap picker-head">{section.title}</h3>}
-                <div className={section.title ? 'picker-grid' : 'picker-col'}>
-                  {section.options.map((option) => {
-                    const id = JSON.stringify(option.value);
-                    return (
-                      <PickerOption
-                        key={id}
-                        option={option}
-                        expanded={expanded === id}
-                        onToggle={() => setExpanded(expanded === id ? null : id)}
-                        onPick={pick}
-                        roster={roster}
-                      />
-                    );
-                  })}
-                </div>
-              </section>
-            ))}
-          </div>
-        </div>
+        <PickerMenu
+          id={menuId}
+          label={caption}
+          searchLabel={t('picker.search')}
+          query={query}
+          onQuery={setQuery}
+          onSearchEnter={pickFirst}
+          allLabel={allLabel}
+          onPickAll={() => pick(null)}
+          sections={sections}
+          renderOption={(option) => {
+            const id = JSON.stringify(option.value);
+            return (
+              <PickerOption
+                option={option}
+                expanded={expanded === id}
+                onToggle={() => setExpanded(expanded === id ? null : id)}
+                onPick={pick}
+                roster={roster}
+              />
+            );
+          }}
+        />
       )}
     </div>
   );

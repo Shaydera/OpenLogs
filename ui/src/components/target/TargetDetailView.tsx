@@ -22,7 +22,7 @@ export function TargetDetailView({ detail }: { detail: TargetDetail }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useFocusRequest('page', () => titleRef.current);
   const openTarget = useApp((s) => s.openTarget);
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const killed = detail.units.flatMap((u) => (u.death === null ? [] : [{ firstHit: u.firstHit, life: u.death - u.firstHit }]));
   const longest = killed.reduce<(typeof killed)[number] | undefined>((best, u) => (!best || u.life > best.life ? u : best), undefined);
   const roster = rosterIndex(detail.roster);
@@ -235,7 +235,7 @@ export function TargetDetailView({ detail }: { detail: TargetDetail }) {
                         <PlayerIcon player={player} size={18} />
                       </span>
                       <span role="cell" className="bp-name-cell">
-                        <button type="button" className="bp-name" style={{ color }} onClick={() => void openPlayer(row.player)}>
+                        <button type="button" className="bp-name" style={{ color }} onClick={() => void focusPlayer(row.player)}>
                           {player?.name ?? t('report.unknownPlayer')}
                         </button>
                       </span>

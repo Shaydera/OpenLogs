@@ -17,7 +17,7 @@
 .accent-link:focus-visible {
   color: var(--accent-hover);
 }
-/* Header: back link, 56px icon, title with the facts line, the player switcher. */
+/* Header: back link, 56px icon, title with the facts line. */
 .dhead {
   display: flex;
   flex-wrap: wrap;
@@ -59,22 +59,6 @@
 .dhead-player:hover,
 .dhead-player:focus-visible {
   text-decoration: underline;
-}
-.dhead-switch {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.dhead-select {
-  font: 500 13px var(--font-text);
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--line-strong);
-  border-radius: 7px;
-  min-height: 40px;
-  padding: 0 10px;
 }
 .ico.ico-lg {
   width: 56px;

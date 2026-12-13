@@ -5,16 +5,17 @@ import { classIcon } from '../../icons';
 import { formatAmount, formatEventTime, formatEventTimeTenths, formatPercent } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import type { PullView } from '../../pulls/groupPulls';
-import { replayOffered, useApp } from '../../store';
+import { focusedPlayer, replayOffered, useApp } from '../../store';
 import { GameIcon, MonogramTile } from '../GameIcon';
 import { classColor } from '../overview/players';
 import { hitIcon, hitName, reportSpellName, rosterIndex } from '../reports/reportData';
 import { deathJumpMs } from '../replay/playback';
 import { hitSource, recapCallout, recapPlot } from './recapModel';
 
-/** `pull` names a set's pull; the player's page is not offered there. */
+/** `pull` names a set's pull; the player cannot be focused there. */
 export function RecapPanel({ recap, report, pull = null }: { recap: DeathRecap; report: DeathsReport; pull?: PullView | null }) {
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
+  const focusable = useApp((s) => focusedPlayer(s) !== recap.player);
   const openReplayAt = useApp((s) => s.openReplayAt);
   const withReplay = useApp(replayOffered);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -48,10 +49,10 @@ export function RecapPanel({ recap, report, pull = null }: { recap: DeathRecap; 
         )}
         <div className="recap-id">
           <h2 id="recap-title" ref={titleRef} tabIndex={-1} className="recap-title">
-            {pull ? (
+            {pull || !focusable ? (
               <span style={{ color: colour }}>{name}</span>
             ) : (
-              <button type="button" className="recap-name" style={{ color: colour }} onClick={() => void openPlayer(recap.player)}>
+              <button type="button" className="recap-name" style={{ color: colour }} onClick={() => void focusPlayer(recap.player)}>
                 {name}
               </button>
             )}{' '}

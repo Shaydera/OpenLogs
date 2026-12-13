@@ -30,21 +30,33 @@ export function RankedHead({ grid, columns }: { grid?: string; columns: RankedCo
   );
 }
 
-/** The side panel's actions under its head: open the player page, show only the selected row. */
-export function SideActions({ onOpenPlayer, onShowOnly, showOnlyLabel }: { onOpenPlayer?: () => void; onShowOnly?: () => void; showOnlyLabel: string }) {
-  if (!onOpenPlayer && !onShowOnly) return null;
+interface SideActionsProps {
+  /** A player row's one action: focus the player. */
+  onFocus?: () => void;
+  playerName?: string;
+  /** Any other row's action: narrow to the row. */
+  onShowOnly?: () => void;
+  showOnlyLabel: string;
+}
+
+/** The side panel's action under its head: focus a player row, or show only any other row. */
+export function SideActions({ onFocus, playerName, onShowOnly, showOnlyLabel }: SideActionsProps) {
+  if (onFocus) {
+    return (
+      <div className="side-actions">
+        <button type="button" className="btn btn-accent side-focus" onClick={onFocus}>
+          {t('breakdown.focusOn', { name: playerName ?? '' })}
+        </button>
+        <p className="muted side-focus-hint">{t('breakdown.focusHint', { name: playerName ?? '' })}</p>
+      </div>
+    );
+  }
+  if (!onShowOnly) return null;
   return (
     <div className="side-actions">
-      {onOpenPlayer && (
-        <button type="button" className="btn btn-accent side-open-player" onClick={onOpenPlayer}>
-          {t('report.openPlayer')}
-        </button>
-      )}
-      {onShowOnly && (
-        <button type="button" className="btn" onClick={onShowOnly}>
-          {showOnlyLabel}
-        </button>
-      )}
+      <button type="button" className="btn" onClick={onShowOnly}>
+        {showOnlyLabel}
+      </button>
     </div>
   );
 }

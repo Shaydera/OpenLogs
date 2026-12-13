@@ -36,7 +36,7 @@ describe('ViewSwitch', () => {
   });
 
   it('keeps detail pages on their own view', () => {
-    useApp.setState({ reportView: 'timeline', details: [{ kind: 'player', player: 4 }] });
+    useApp.setState({ reportView: 'timeline', details: [{ kind: 'target', name: 'Blightscale Rawling' }] });
     render(<ViewSwitch />);
     expect(screen.getByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');

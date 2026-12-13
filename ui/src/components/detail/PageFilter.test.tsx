@@ -30,7 +30,7 @@ const BARRAGE = option({
   variants: [variant(44425), variant(44426)],
 });
 
-const openPlayer = vi.fn(async () => {});
+const focusPlayer = vi.fn(async () => {});
 const openTarget = vi.fn(async () => {});
 
 function withOptions(byDimension: Partial<Record<Dimension, FilterOption[]>>) {
@@ -38,8 +38,8 @@ function withOptions(byDimension: Partial<Record<Dimension, FilterOption[]>>) {
 }
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), tab: 'damage', overview: overviewFixture, openPlayer, openTarget });
-  openPlayer.mockClear();
+  useApp.setState({ ...initialState(), tab: 'damage', overview: overviewFixture, focusPlayer, openTarget });
+  focusPlayer.mockClear();
   openTarget.mockClear();
 });
 
@@ -63,6 +63,6 @@ describe('PageFilter', () => {
     await userEvent.click(await screen.findByRole('button', { name: "Ula'tek #2" }));
     expect(openTarget).toHaveBeenCalledWith("Ula'tek");
     await userEvent.click(screen.getByRole('button', { name: 'Wendel' }));
-    expect(openPlayer).toHaveBeenCalledWith(3);
+    expect(focusPlayer).toHaveBeenCalledWith(3);
   });
 });

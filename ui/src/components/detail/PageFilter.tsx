@@ -43,7 +43,7 @@ function Selection({ dimension, value, onOpenAbility }: { dimension: Dimension; 
   const healing = useApp((s) => s.tab === 'healing');
   const overview = useApp((s) => s.overview);
   const loadOptions = useApp((s) => s.filterOptions);
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const openTarget = useApp((s) => s.openTarget);
   const [options, setOptions] = useState<FilterOption[]>([]);
   const roster = useMemo(() => (overview ? playerIndex(overview) : new Map<number, PlayerRef>()), [overview]);
@@ -62,7 +62,7 @@ function Selection({ dimension, value, onOpenAbility }: { dimension: Dimension; 
   const open = (() => {
     switch (value.kind) {
       case 'player':
-        return () => void openPlayer(value.actorId);
+        return () => void focusPlayer(value.actorId);
       case 'unit':
         return openEnemy(value.name);
       case 'instance':

@@ -17,7 +17,7 @@ export function PlayerOverviewView({ overview }: { overview: PlayerOverview }) {
   const color = classColor(overview.player.classToken);
   return (
     <div className="player-page">
-      <PlayerHeader detail={overview} view="overview" />
+      <PlayerHeader detail={overview} />
       {narrowed && <p className="muted po-note">{t('setup.filtersIgnored')}</p>}
       {setup.kind === 'unsupported' && <p className="muted po-note">{t('setup.unsupported')}</p>}
       {setup.kind === 'missing' && <p className="muted po-note">{t('setup.missing', { name: overview.player.name })}</p>}

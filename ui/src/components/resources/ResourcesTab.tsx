@@ -3,7 +3,7 @@ import type { PowerTrack, ResourcesReport } from '../../api/types';
 import { spellIcon } from '../../icons';
 import { formatPercent, formatScaled, formatShare } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
-import { useApp } from '../../store';
+import { focusedPlayer, useApp } from '../../store';
 import { TimeAxis } from '../detail/TimeAxis';
 import { GameIcon, MonogramTile } from '../GameIcon';
 import { Kpi } from '../Kpi';
@@ -23,7 +23,8 @@ type UnitResources = ResourcesReport['units'][number];
 
 /** Players' (friendlies) or enemy units' power and health; one selected unit is the page. */
 export function ResourcesTab({ report }: { report: ResourcesReport }) {
-  const openPlayer = useApp((s) => s.openPlayer);
+  const focusPlayer = useApp((s) => s.focusPlayer);
+  const focused = useApp(focusedPlayer);
   const scope = useApp((s) => s.scope);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
@@ -148,9 +149,9 @@ export function ResourcesTab({ report }: { report: ResourcesReport }) {
           <div className="report-head-tools">
             <ReportPickers tab="resources" />
           </div>
-          {selectedRef && (
-            <button type="button" className="link-accent" onClick={() => void openPlayer(selectedRef.actorId)}>
-              {t('report.playerDetails')}
+          {selectedRef && selectedRef.actorId !== focused && (
+            <button type="button" className="link-accent" onClick={() => void focusPlayer(selectedRef.actorId)}>
+              {t('breakdown.focusOn', { name: nameOf(selected) })}
             </button>
           )}
         </div>

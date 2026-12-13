@@ -40,21 +40,24 @@ describe('fight breadcrumb', () => {
   });
 
   it('lists the detail stack with links to the lower pages and enemies under a plain "Enemies" level', () => {
-    const player = { kind: 'player' as const, player: 4 };
+    const target = { kind: 'target' as const, name: 'Blightscale Rawling' };
     const ability = { kind: 'ability' as const, player: 4, spellId: 44425, pet: null };
-    const crumbs = fightCrumbs({ ...base, tab: 'damage', details: [player, ability], report: { tab: 'ability', data: abilityDetailFixture } });
+    const crumbs = fightCrumbs({ ...base, tab: 'damage', details: [target, ability], report: { tab: 'ability', data: abilityDetailFixture } });
     expect(read(crumbs)).toEqual([
       [FILE, 'pulls'],
       ["Ula'tek · Pull #3", 'overview'],
-      ['Faelan', 'detail'],
-      ['Arcane Barrage', 'current'],
-    ]);
-    expect(crumbs[2].action).toEqual({ kind: 'detail', depth: 0 });
-    const target = { kind: 'target' as const, name: 'Blightscale Rawling' };
-    expect(read(fightCrumbs({ ...base, tab: 'damage', details: [target, player] })).slice(2)).toEqual([
       ['Enemies', 'text'],
       ['Blightscale Rawling', 'detail'],
-      ['Faelan', 'current'],
+      ['Faelan · Arcane Barrage', 'current'],
+    ]);
+    expect(crumbs[3].action).toEqual({ kind: 'detail', depth: 0 });
+  });
+
+  it("names the ability page's player from the pull while the page loads", () => {
+    const ability = { kind: 'ability' as const, player: 4, spellId: 365350, pet: null };
+    expect(read(fightCrumbs({ ...base, tab: 'damage', details: [ability] })).slice(1)).toEqual([
+      ["Ula'tek · Pull #3", 'overview'],
+      ['Faelan · Arcane Surge', 'current'],
     ]);
   });
 

@@ -151,12 +151,6 @@ export function tabOffered(s: Pick<State, 'log' | 'view'>, tab: FightTab): boole
   return s.view.kind !== 'set' || SET_TABS.includes(tab);
 }
 
-/** The player page on top of the detail stack when it shows the player's overview, else `null`. */
-export function shownPlayerOverview(details: Detail[]): Extract<Detail, { kind: 'player' }> | null {
-  const top = details[details.length - 1];
-  return top?.kind === 'player' && top.view === 'overview' ? top : null;
-}
-
 /** The replay shows beside the report: the split is on and the shown fight has a replay. */
 export const replaySplitShown = (state: Pick<State, 'log' | 'view' | 'replay'>): boolean => state.replay.split && replayOffered(state);
 
@@ -168,6 +162,38 @@ export interface Filters {
   ability: AbilityRef[];
 }
 const EMPTY_FILTERS: Filters = { perspective: 'friendly', own: [], other: [], ability: [] };
+
+/** The player the own side holds when it holds exactly one, viewed as friendlies. */
+function focusOf({ perspective, own }: Filters): number | null {
+  return perspective === 'friendly' && own.length === 1 && own[0].kind === 'player' ? own[0].actorId : null;
+}
+
+/** A player can be focused in a single pull; a set or the comparison has no focus. */
+export const focusOffered = (s: Pick<State, 'view' | 'comparison'>): boolean => s.view.kind === 'fight' && s.comparison === null;
+
+/** The player the shown pull is narrowed to. */
+export function focusedPlayer(s: Pick<State, 'view' | 'comparison' | 'filters'>): number | null {
+  return focusOffered(s) ? focusOf(s.filters) : null;
+}
+
+/** The focused player's own page shows: the player's overview on the Overview tab, Damage Done or Healing page in the table view; no sub-page on top. */
+export function playerViewShown(s: Pick<State, 'view' | 'comparison' | 'filters' | 'tab' | 'details' | 'reportView'>): boolean {
+  if (focusedPlayer(s) === null || s.details.length > 0) return false;
+  if (s.tab === 'overview') return true;
+  return (s.tab === 'damage' || s.tab === 'healing') && effectiveView(s.tab, false, s.reportView) === 'table';
+}
+
+function seenFrom(filters: Filters, perspective: Side): Filters {
+  return filters.perspective === perspective ? filters : { perspective, own: filters.other, other: filters.own, ability: [] };
+}
+
+/** `filters` focused on `player`, seen as friendlies; `null` removes a focus and leaves any other own-side selection. */
+function withFocus(filters: Filters, player: number | null): Filters {
+  if (focusOf(filters) === player) return filters;
+  if (player === null) return { ...filters, own: [] };
+  return { ...seenFrom(filters, 'friendly'), own: [{ kind: 'player', actorId: player }] };
+}
+
 /** Tabs without filters map the roles like Damage Done. */
 const sidesOf = (tab: FightTab) => SIDES[isFilterTab(tab) ? tab : 'damage'];
 const NONE: UnitRef[] = [];
@@ -218,7 +244,6 @@ export interface TimeRange {
   startMs: number;
   endMs: number;
 }
-export type PlayerView = 'overview' | 'damage' | 'healing';
 
 export type ReportData =
   | { tab: 'damage'; data: DamageReport }
@@ -247,14 +272,25 @@ export interface Nav {
   details: Detail[];
   detailOrigin: FightTab | null;
   comparison: { a: number; b: number } | null;
+  focus: number | null;
   /** Kept with the step but no step of their own: Back over a pull switch brings back the earlier pull's. */
   reportView: ReportView;
   deathCutoff: number | null;
 }
 
-export function navOf(state: Pick<State, 'log' | 'view' | 'tab' | 'details' | 'detailOrigin' | 'comparison' | 'reportView' | 'deathCutoff'>): Nav {
+export function navOf(state: Pick<State, 'log' | 'view' | 'tab' | 'details' | 'detailOrigin' | 'comparison' | 'filters' | 'reportView' | 'deathCutoff'>): Nav {
   const { log, view, tab, details, detailOrigin, comparison, reportView, deathCutoff } = state;
-  return { logId: log?.id ?? null, view, tab, details, detailOrigin, comparison: comparison && { a: comparison.a, b: comparison.b }, reportView, deathCutoff };
+  return {
+    logId: log?.id ?? null,
+    view,
+    tab,
+    details,
+    detailOrigin,
+    comparison: comparison && { a: comparison.a, b: comparison.b },
+    focus: focusedPlayer(state),
+    reportView,
+    deathCutoff,
+  };
 }
 
 const sameView = (a: View, b: View) => JSON.stringify(a) === JSON.stringify(b);
@@ -466,9 +502,9 @@ interface Actions {
   showEventsAt(t: number): Promise<void>;
   /** Asks again for the view the last view request asked for. */
   retryView(): Promise<void>;
-  /** `view: 'overview'` opens the player's overview instead of the metric page. */
-  openPlayer(player: number, view?: 'overview'): Promise<void>;
-  setPlayerView(view: PlayerView): Promise<void>;
+  /** Narrows the shown pull to `player` in the shown tab, as a friendly; `null` shows every player again. */
+  focusPlayer(player: number | null): Promise<void>;
+  /** An ability of the focused player. */
   openAbility(spellId: number, pet: string | null): Promise<void>;
   openTarget(name: string): Promise<void>;
   openDeathRecap(player: number, t: number): Promise<void>;
@@ -661,7 +697,7 @@ let setOverviewShown: SetOverviewOptions | null = null;
 let switchRequest = 0;
 /** The latest history restore; an older one stops at its next await. */
 let navRequest = 0;
-/** The roster the detail stack's player ids belong to while `overview` is empty; `null` while a restored stack's pull loads. */
+/** The roster the detail stack's and the focus's player ids belong to while `overview` is empty; `null` while a restored stack's pull loads. */
 let detailRoster: PlayerRef[] | null = null;
 interface SetCache {
   fightRequest: number;
@@ -674,12 +710,21 @@ let replayRequest = 0;
 /** The pull a replay load is in flight for; `null` when none. */
 let replayLoadingFor: string | null = null;
 let replayTicker: ReturnType<typeof setInterval> | null = null;
+/** The focus the shown replay tab has selected; a reload for anything else keeps a unit the user picked since. */
+let replayFocus: number | null = null;
 
 const replayKey = (logId: string, fight: number) => `${logId}#${fight}`;
 
 function stopReplayTicker() {
   if (replayTicker !== null) clearInterval(replayTicker);
   replayTicker = null;
+}
+
+/** Selects the focused unit once the replay tab shows it, also after a new pull or focus. */
+function selectFocusInReplay(get: () => Store, tab: FightTab, focus: number | null) {
+  const shown = tab === 'replay' ? focus : null;
+  if (shown !== null && shown !== replayFocus) get().selectReplayUnit(shown);
+  replayFocus = shown;
 }
 
 /** The replay's time window: the selected range, else the pull up to its analysed end. */
@@ -693,6 +738,7 @@ function replayWindow(state: Pick<State, 'range' | 'replayData' | 'overview'>): 
 function dropReplay(set: SetState, get: () => State) {
   replayRequest += 1;
   replayLoadingFor = null;
+  replayFocus = null;
   stopReplayTicker();
   replayClock.pause();
   replayClock.seek(0);
@@ -723,13 +769,19 @@ type ViewCarry = 'none' | 'page' | 'live';
 function carriedPage(shown: State, view: View, carry: ViewCarry): Partial<State> {
   if (carry === 'none') return {};
   const target = { log: shown.log, view };
-  const keepsDetails = carry === 'page' && shown.view.kind === 'fight' && view.kind === 'fight';
+  const pullToPull = shown.view.kind === 'fight' && view.kind === 'fight';
   return {
     tab: tabOffered(target, shown.tab) ? shown.tab : 'overview',
     reportView: view.kind === 'set' ? 'table' : shown.reportView,
     deathCutoff: cutoffOffered(target) ? shown.deathCutoff : null,
     focusRequest: null,
-    ...(keepsDetails ? { details: shown.details, detailOrigin: shown.detailOrigin !== null && tabOffered(target, shown.detailOrigin) ? shown.detailOrigin : null } : {}),
+    ...(pullToPull ? { filters: withFocus(EMPTY_FILTERS, focusedPlayer(shown)) } : {}),
+    ...(pullToPull && carry === 'page'
+      ? {
+          details: shown.details,
+          detailOrigin: shown.detailOrigin !== null && tabOffered(target, shown.detailOrigin) ? shown.detailOrigin : null,
+        }
+      : {}),
     ...(carry === 'live' ? { navReplace: true } : {}),
   };
 }
@@ -780,16 +832,37 @@ function startFightLoad(set: SetState, get: () => State, view: View, carry: View
 /** Closes the detail pages: the tab they were opened from shows. */
 const tabPage = ({ detailOrigin, tab }: Pick<State, 'detailOrigin' | 'tab'>): Partial<State> => ({ details: [], tab: detailOrigin ?? tab, detailOrigin: null });
 
+/** `player` of `from` found again by name in `to`; `null` unless the player is there exactly once. */
+function playerIn(player: number, from: PlayerRef[], to: PlayerRef[]): number | null {
+  const name = from.find((ref) => ref.actorId === player)?.name;
+  const matches = to.filter((ref) => ref.name === name);
+  return name !== undefined && matches.length === 1 ? matches[0].actorId : null;
+}
+
+/** The roster the shown player ids belong to, also while a switched pull still loads. */
+function shownRoster({ overview }: Pick<State, 'overview'>): PlayerRef[] {
+  if (overview) detailRoster = overview.players;
+  return detailRoster ?? [];
+}
+
+/** Reads the overview of the pull a switch or a followed log moves to; the focus moves along by name from `from`. */
+async function loadMovedPull(get: () => State, logId: string, fightIndex: number, from: PlayerRef[], current: () => boolean) {
+  const filter = reportFilter(get());
+  const overview = await api.quickOverview(logId, fightIndex, filter);
+  if (current()) detailRoster = overview.players;
+  const focus = focusedPlayer(get());
+  const { filters } = get();
+  const focused = withFocus(filters, focus === null ? null : playerIn(focus, from, overview.players));
+  // The step written when the load started holds the old pull's id; the corrected focus replaces it.
+  const focusMoved: Partial<State> = focused === filters ? {} : { filters: focused, navReplace: true };
+  return { overview, filter, focusMoved };
+}
+
 /** The detail stack with each player found again by name in `to`; empty once a player is not there exactly once. */
 function carriedDetails(details: Detail[], from: PlayerRef[], to: PlayerRef[]): Detail[] {
-  const idIn = (player: number) => {
-    const name = from.find((ref) => ref.actorId === player)?.name;
-    const matches = to.filter((ref) => ref.name === name);
-    return name !== undefined && matches.length === 1 ? matches[0].actorId : null;
-  };
   const carried = details.map((detail) => {
     if (detail.kind === 'target') return detail;
-    const player = idIn(detail.player);
+    const player = playerIn(detail.player, from, to);
     return player === null ? null : { ...detail, player };
   });
   return carried.some((detail) => detail === null) ? [] : (carried as Detail[]);
@@ -833,15 +906,18 @@ function showPullList(set: SetState, get: () => State, navReplace = false) {
 }
 
 async function showComparison(get: () => Store, set: SetState, other: number, navReplace = false) {
-  const { view, attribution, includeOverkill, deathCutoff } = get();
+  const { view, filters, attribution, includeOverkill, deathCutoff } = get();
   if (view.kind !== 'fight' || other === view.fightIndex) return;
   const [a, b] = other < view.fightIndex ? [other, view.fightIndex] : [view.fightIndex, other];
+  const unfocused = withFocus(filters, null);
   set({
     comparison: { a, b, data: null, loading: true, error: null, reportAttribution: attribution, reportIncludeOverkill: includeOverkill, reportDeathCutoff: deathCutoff },
+    ...(unfocused === filters ? {} : { filters: unfocused, eventsOffset: {} }),
     focusRequest: 'compare',
     ...(navReplace ? { navReplace } : {}),
   });
-  await loadComparison(get, set);
+  // Closing the comparison shows the pull's page for every player, so that page loads underneath.
+  await Promise.all([loadComparison(get, set), unfocused === filters ? null : loadReport(get, set)]);
 }
 
 async function hideComparison(get: () => Store, set: SetState, navReplace = false) {
@@ -907,23 +983,23 @@ function setCacheOf(request: number): SetCache {
   return setCache;
 }
 
-type ReportInput = Pick<State, 'tab' | 'details' | 'auraKind' | 'filters' | 'scope' | 'grouping' | 'hideProcs'>;
+type ReportInput = Pick<State, 'view' | 'comparison' | 'tab' | 'details' | 'reportView' | 'auraKind' | 'filters' | 'scope' | 'grouping' | 'hideProcs'>;
 
 /** The core's fact family of a tab: Buffs & Debuffs follows its toggle. */
 const metricOf = (tab: FilterTab, auraKind: AuraKind) => (tab === 'buffs' ? auraKind : SIDES[tab].metric);
 
-/** The tab's report, or the detail page on top of the stack for Damage Done and Healing. */
+/** The tab's report, the focused player's overview or page where it shows, or the detail page on top of the stack for Damage Done and Healing. */
 async function fetchReport(logId: string, fight: number, input: ReportInput, filter: ReportFilter): Promise<ReportData> {
   const { tab, details, auraKind, filters, scope, grouping, hideProcs } = input;
   const top: Detail | undefined = details[details.length - 1];
   const metric: Metric = tab === 'healing' ? 'healing' : 'damage';
+  const focus = playerViewShown(input) ? focusedPlayer(input) : null;
+  if (tab === 'overview' && focus !== null) return { tab: 'playerOverview', data: await api.playerOverview(logId, fight, focus, filter) };
   if (tab === 'damage' || tab === 'healing') {
     const page = pageScope(filters, tab);
-    const overview = shownPlayerOverview(details);
-    if (overview) return { tab: 'playerOverview', data: await api.playerOverview(logId, fight, overview.player, filter) };
-    if (top?.kind === 'player') return { tab: 'player', data: await api.playerDetail(logId, fight, top.player, metric, filter, page) };
     if (top?.kind === 'ability') return { tab: 'ability', data: await api.abilityDetail(logId, fight, top.player, top.spellId, top.pet, metric, filter, page) };
     if (top?.kind === 'target') return { tab: 'target', data: await api.targetDetail(logId, fight, top.name, filter, page) };
+    if (focus !== null) return { tab: 'player', data: await api.playerDetail(logId, fight, focus, metric, filter, page) };
   }
   switch (tab) {
     case 'overview':
@@ -1104,7 +1180,9 @@ async function loadReport(get: () => State & Actions, set: SetState) {
   const viewToken = ++viewRequest;
   viewQuery += 1;
   lastPage = undefined;
-  if ((tab === 'overview' && range === null) || tab === 'replay') {
+  const focus = focusedPlayer(get());
+  selectFocusInReplay(get, tab, focus);
+  if ((tab === 'overview' && range === null && focus === null) || tab === 'replay') {
     // The whole-pull overview is already in `state.overview`; the replay bundle loads through `loadReplay`.
     set({ report: null, breakdown: null, reportError: null, reportLoading: false, viewError: null, viewLoading: false });
     return;
@@ -1115,7 +1193,7 @@ async function loadReport(get: () => State & Actions, set: SetState) {
     // Resources' header shows the Overview's figures; a failure only leaves it at "…".
     const rangeKpis =
       tab === 'resources' && range !== null ? api.quickOverview(log.id, view.fightIndex, filter).then((o) => o.kpis, () => null) : null;
-    const metricTab = isMetricTab(tab) && details.length === 0 ? tab : null;
+    const metricTab = isMetricTab(tab) && details.length === 0 && !playerViewShown(get()) ? tab : null;
     const [tableResult, viewData] = await Promise.all([
       Promise.all([
         fetchReport(log.id, view.fightIndex, get(), filter),
@@ -1312,18 +1390,20 @@ function sameLogButSize(shown: LogView, grown: LogView): boolean {
   return JSON.stringify({ ...shown, sizeBytes: grown.sizeBytes }) === JSON.stringify(grown);
 }
 
-/** Moves on to a new pull like `openFight`, but keeps the tab, the report view and the death cutoff where the pull offers them. */
+/** Moves on to a new pull like `openFight`, but keeps the tab, the report view, the death cutoff and the focus where the pull offers them. */
 async function followToFight(get: () => Store, set: SetState, fightIndex: number) {
   const { log } = get();
   if (!log) return;
   const liveNotice = liveNoticeOf(log.fights, fightIndex);
+  const from = shownRoster(get());
   const request = startFightLoad(set, get, { kind: 'fight', fightIndex }, 'live');
+  const current = () => request === fightRequest;
   set({ liveNotice });
   await settleFightLoad(set, request, async () => {
-    const filter = reportFilter(get());
-    return { overview: await api.quickOverview(log.id, fightIndex, filter), overviewCutoff: filter.deathCutoff };
+    const { overview, filter, focusMoved } = await loadMovedPull(get, log.id, fightIndex, from, current);
+    return { overview, overviewCutoff: filter.deathCutoff, ...focusMoved };
   });
-  if (request === fightRequest && get().overview) await loadReport(get, set);
+  if (current() && get().overview) await loadReport(get, set);
 }
 
 /** Reads the shown run again as the log grew, leaving tab, range, filters and detail pages where they are. */
@@ -1431,7 +1511,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   async setPerspective(perspective) {
     const { filters } = get();
     if (filters.perspective === perspective) return;
-    set({ filters: { perspective, own: filters.other, other: filters.own, ability: [] }, eventsOffset: {}, focusRequest: null });
+    set({ filters: seenFrom(filters, perspective), eventsOffset: {}, focusRequest: null });
     await loadReport(get, set);
   },
   async select(dimension, value) {
@@ -1514,10 +1594,9 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   },
 
   async switchTo(view) {
-    const { log, overview, view: shown, fightLoading } = get();
+    const { log, view: shown, fightLoading } = get();
     if (!log || sameView(view, shown)) return;
-    if (overview) detailRoster = overview.players;
-    const from = detailRoster ?? [];
+    const from = shownRoster(get());
     // A switched pull still loading has not corrected its step yet: this one takes its place.
     const request = startFightLoad(set, get, view, 'page', fightLoading && switchRequest === fightRequest ? { navReplace: true } : {});
     switchRequest = request;
@@ -1526,14 +1605,12 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
       await settleFightLoad(set, request, () => readSetOverview(set, log.id, view.set, reportFilter(get()), current));
     } else {
       await settleFightLoad(set, request, async () => {
-        const filter = reportFilter(get());
-        const loaded = await api.quickOverview(log.id, view.fightIndex, filter);
-        if (current()) detailRoster = loaded.players;
+        const { overview, filter, focusMoved } = await loadMovedPull(get, log.id, view.fightIndex, from, current);
         const { details } = get();
-        const carried = carriedDetails(details, from, loaded.players);
-        const moved = JSON.stringify(carried) !== JSON.stringify(details);
+        const carried = carriedDetails(details, from, overview.players);
+        const detailsMoved = JSON.stringify(carried) !== JSON.stringify(details);
         const pages = carried.length > 0 ? { details: carried } : tabPage(get());
-        return { overview: loaded, overviewCutoff: filter.deathCutoff, ...(moved ? { ...pages, navReplace: true } : {}) };
+        return { overview, overviewCutoff: filter.deathCutoff, ...(detailsMoved ? { ...pages, navReplace: true } : {}), ...focusMoved };
       });
     }
     if (!current() || !get().overview) return;
@@ -1560,7 +1637,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
       detailRoster = null;
       const target = { log, view: shown };
       const kept = { reportView: shown.kind === 'set' ? 'table' : nav.reportView, deathCutoff: cutoffOffered(target) ? nav.deathCutoff : null } as const;
-      const request = startFightLoad(set, get, shown, 'page', { ...page, ...kept, focusRequest: nav.details.length > 0 ? 'page' : 'fight' });
+      const request = startFightLoad(set, get, shown, 'page', { ...page, ...kept, filters: withFocus(EMPTY_FILTERS, nav.focus), focusRequest: nav.details.length > 0 ? 'page' : 'fight' });
       const current = () => request === fightRequest;
       await settleFightLoad(set, request, async () =>
         shown.kind === 'set'
@@ -1571,7 +1648,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     } else {
       if (comparison && !nav.comparison) await hideComparison(get, set, true);
       if (restore !== navRequest) return;
-      set({ ...page, report: null, breakdown: null, events: null, timeline: null, reportError: null, focusRequest });
+      set({ ...page, filters: withFocus(get().filters, nav.focus), report: null, breakdown: null, events: null, timeline: null, reportError: null, focusRequest });
     }
     const opensComparison = nav.comparison !== null && JSON.stringify(navOf(get()).comparison) !== JSON.stringify(nav.comparison);
     // The pull's page loads under the comparison too: closing it shows that page.
@@ -1625,59 +1702,36 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
     const tab = offered ? chosen : 'overview';
     const keep = tab === 'damage' || tab === 'healing';
     const top = details[details.length - 1];
-    const overview = shownPlayerOverview(details);
-    // An ability page belongs to one metric; switching the metric shows its player instead. Damage Done and Healing open the
-    // shown player's page of that metric.
-    const kept = !keep
-      ? []
-      : top?.kind === 'ability' && tab !== current
-        ? details.slice(0, -1)
-        : overview
-          ? [...details.slice(0, -1), { kind: 'player' as const, player: overview.player }]
-          : details;
+    // An ability page belongs to one metric; switching the metric shows its player instead.
+    const kept = !keep ? [] : top?.kind === 'ability' && tab !== current ? details.slice(0, -1) : details;
     set({ tab, report: null, breakdown: null, events: null, timeline: null, reportError: null, details: kept, focusDeath: null, detailOrigin: null, focusRequest: focus });
     await loadReport(get, set);
   },
 
-  async openPlayer(player, view) {
+  async focusPlayer(player) {
     const state = get();
-    if (state.view.kind === 'set') return;
-    // An enemy page stays below the player so Back returns to it; a shown player or ability is replaced.
-    const below = state.details.slice(0, state.details.findLastIndex((d) => d.kind === 'target') + 1);
+    if (!focusOffered(state)) return;
+    const filters = withFocus(state.filters, player);
+    if (filters === state.filters && state.details.length === 0) return;
     set({
-      tab: reportTab(state.tab),
-      details: [...below, view ? { kind: 'player', player, view } : { kind: 'player', player }],
-      detailOrigin: originFor(state),
+      filters,
+      details: [],
+      detailOrigin: null,
+      eventsOffset: {},
+      focusDeath: state.focusDeath?.player === player ? state.focusDeath : null,
       report: null, breakdown: null,
       reportError: null,
-      focusRequest: 'page',
-    });
-    await loadReport(get, set);
-  },
-
-  async setPlayerView(view) {
-    const { details, tab } = get();
-    // An ability page shows its player's view in place of itself.
-    const pages = details.at(-1)?.kind === 'ability' ? details.slice(0, -1) : details;
-    const top = pages[pages.length - 1];
-    if (top?.kind !== 'player') return;
-    const shownView = pages === details && shownPlayerOverview(details) ? 'overview' : tab;
-    if (pages === details && view === shownView) return;
-    const shown = { kind: 'player' as const, player: top.player, ...(view === 'overview' ? { view } : {}) };
-    set({
-      ...(view === 'overview' ? {} : { tab: view }),
-      details: [...pages.slice(0, -1), shown],
-      report: null, breakdown: null,
-      reportError: null,
+      // Showing all players again leaves keyboard focus on the control that asked for it.
+      focusRequest: player === null ? null : 'page',
     });
     await loadReport(get, set);
   },
 
   async openAbility(spellId, pet) {
-    const details = get().details;
-    const top = details[details.length - 1];
-    if (top?.kind !== 'player') return;
-    set({ details: [...details, { kind: 'ability', player: top.player, spellId, pet }], report: null, breakdown: null, reportError: null, focusRequest: 'page' });
+    const { details } = get();
+    const player = focusedPlayer(get());
+    if (player === null) return;
+    set({ details: [...details, { kind: 'ability', player, spellId, pet }], report: null, breakdown: null, reportError: null, focusRequest: 'page' });
     await loadReport(get, set);
   },
 
@@ -1700,8 +1754,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   async openDeathRecap(player, t) {
     if (get().view.kind === 'set') return;
     // A navigation to one death: show that player's deaths, whatever the page was filtered to.
-    const filters: Filters = { perspective: 'friendly', own: [{ kind: 'player', actorId: player }], other: [], ability: [] };
-    set({ tab: 'deaths', filters, details: [], detailOrigin: null, focusDeath: { player, t, fight: null }, report: null, breakdown: null, reportError: null, focusRequest: 'page' });
+    set({ tab: 'deaths', filters: withFocus(EMPTY_FILTERS, player), details: [], detailOrigin: null, focusDeath: { player, t, fight: null }, report: null, breakdown: null, reportError: null, focusRequest: 'page' });
     await loadReport(get, set);
   },
 
@@ -1710,23 +1763,21 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   },
 
   async openAbilityOf(player, spellId, tab) {
-    const { details, view } = get();
-    if (view.kind === 'set') return;
-    const top = details[details.length - 1];
-    const ability = { kind: 'ability' as const, player, spellId, pet: null };
-    if (top?.kind === 'player' && top.player === player) {
-      // From the player's own page: push, so Back walks through what is below it.
-      set({ tab, details: [...details, ability], report: null, breakdown: null, reportError: null, focusRequest: 'page' });
-    } else {
-      set({
-        tab,
-        details: [{ kind: 'player', player }, ability],
-        detailOrigin: originFor(get()),
-        report: null, breakdown: null,
-        reportError: null,
-        focusRequest: 'page',
-      });
-    }
+    const state = get();
+    if (!focusOffered(state)) return;
+    // For the focused player Back walks back to where the link was; a newly focused one's Back shows the player's page of `tab`.
+    const focused = focusedPlayer(state) === player;
+    set({
+      tab,
+      filters: withFocus(state.filters, player),
+      details: [...(focused ? state.details : []), { kind: 'ability', player, spellId, pet: null }],
+      detailOrigin: focused ? originFor(state) : null,
+      eventsOffset: {},
+      focusDeath: null,
+      report: null, breakdown: null,
+      reportError: null,
+      focusRequest: 'page',
+    });
     await loadReport(get, set);
   },
 
@@ -1814,8 +1865,13 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   async setReportView(reportView) {
     const { view, reportView: current } = get();
     if (current === reportView || (view.kind === 'set' && reportView !== 'table')) return;
+    const playerShown = playerViewShown(get());
     set({ reportView, focusRequest: null });
-    await loadView(get, set);
+    if (playerViewShown(get()) === playerShown) await loadView(get, set);
+    else {
+      set({ report: null, breakdown: null, reportError: null });
+      await loadReport(get, set);
+    }
   },
 
   setZoom(zoom) {

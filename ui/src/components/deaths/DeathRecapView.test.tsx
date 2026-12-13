@@ -7,12 +7,12 @@ import { DeathRecapView } from './DeathRecapView';
 
 vi.mock('../../api/client', () => ({ api: {} }));
 
-const openPlayer = vi.fn(async () => {});
+const focusPlayer = vi.fn(async () => {});
 const faelan = recapFixture.deaths[0];
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), openPlayer });
-  openPlayer.mockClear();
+  useApp.setState({ ...initialState(), focusPlayer });
+  focusPlayer.mockClear();
 });
 
 describe('DeathRecapView', () => {
@@ -32,6 +32,6 @@ describe('DeathRecapView', () => {
       '−2.63 sDeadly VenomDebuff−45,99968%',
     ]);
     await userEvent.click(screen.getByRole('button', { name: 'Faelan' }));
-    expect(openPlayer).toHaveBeenCalledWith(4);
+    expect(focusPlayer).toHaveBeenCalledWith(4);
   });
 });

@@ -14,22 +14,31 @@ beforeEach(() => {
     tab: 'damage',
     showOnly: vi.fn(async () => {}),
     clearFilters: vi.fn(async () => {}),
-    openPlayer: vi.fn(async () => {}),
+    focusPlayer: vi.fn(async () => {}),
   });
 });
 
 describe('BreakdownPanel', () => {
-  it('ranks rows, splits the selected one, narrows to it and opens the player page', async () => {
+  it('ranks rows and splits the selected one', async () => {
     render(<BreakdownPanel tab="damage" breakdown={breakdownFixture} title="Damage Done" unit="DPS" />);
     const rows = within(screen.getByRole('group', { name: 'Damage Done rows' })).getAllByRole('button');
     expect(rows.map((r) => r.textContent)).toEqual([expect.stringContaining('Wendel'), expect.stringContaining('Speronis')]);
     expect(rows[0]).toHaveTextContent('200.00k');
     const side = screen.getByRole('complementary');
     expect(within(side).getByRole('button', { name: 'Abilities' })).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(within(side).getByRole('button', { name: 'Show only Wendel' }));
-    expect(useApp.getState().showOnly).toHaveBeenCalledWith('source', expect.objectContaining({ name: 'Wendel' }));
-    await userEvent.click(within(side).getByRole('button', { name: 'Open player details' }));
-    expect(useApp.getState().openPlayer).toHaveBeenCalledWith(3);
+  });
+
+  it('offers one focus button for a selected player row', async () => {
+    render(<BreakdownPanel tab="damage" breakdown={breakdownFixture} title="Damage Done" unit="DPS" />);
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: 'Focus on Wendel' }));
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledWith(3);
+  });
+
+  it('offers to show only a selected ability row', async () => {
+    const byAbility = { ...breakdownFixture, group: 'ability' as const, side: [], rows: breakdownFixture.rows.map((row) => ({ ...row.splits[0].rows[0], perSecond: 0, splits: [] })) };
+    render(<BreakdownPanel tab="damage" breakdown={byAbility} title="Damage Done" unit="DPS" />);
+    await userEvent.click(within(screen.getByRole('complementary')).getByRole('button', { name: /^Show only/ }));
+    expect(useApp.getState().showOnly).toHaveBeenCalledWith('ability', expect.anything());
   });
 
   it('offers to clear the filters when nothing matches them, and says the range has nothing without filters', async () => {
@@ -93,12 +102,12 @@ describe('BreakdownPanel', () => {
     render(<BreakdownPanel tab="damage" breakdown={breakdownFixture} title="Damage Done" unit="DPS" />);
     const [wendel, speronis] = within(screen.getByRole('group', { name: 'Damage Done rows' })).getAllByRole('button');
     await userEvent.click(within(speronis).getByText('Speronis'));
-    expect(useApp.getState().openPlayer).toHaveBeenCalledWith(5);
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledWith(5);
     expect(useApp.getState().showOnly).not.toHaveBeenCalled();
     expect(wendel).toHaveAttribute('aria-pressed', 'true');
     await userEvent.click(within(speronis).getByText('100.00k'));
     expect(speronis).toHaveAttribute('aria-pressed', 'true');
-    expect(useApp.getState().openPlayer).toHaveBeenCalledTimes(1);
+    expect(useApp.getState().focusPlayer).toHaveBeenCalledTimes(1);
   });
 
   it("narrows to a player from the name in a pull set, which has no player pages", async () => {
@@ -107,8 +116,7 @@ describe('BreakdownPanel', () => {
     const [, speronis] = within(screen.getByRole('group', { name: 'Damage Done rows' })).getAllByRole('button');
     await userEvent.click(within(speronis).getByText('Speronis'));
     expect(useApp.getState().showOnly).toHaveBeenCalledWith('source', expect.objectContaining({ name: 'Speronis' }));
-    expect(within(screen.getByRole('complementary')).queryByRole('button', { name: 'Open player details' })).toBeNull();
-    expect(useApp.getState().openPlayer).not.toHaveBeenCalled();
+    expect(useApp.getState().focusPlayer).not.toHaveBeenCalled();
   });
 
   it('names the pets behind a pet ability row and narrows to the ability and those pets', async () => {

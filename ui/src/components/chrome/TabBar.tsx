@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useId, useRef } from 'react';
 import { useFocusRequest } from '../../hooks/useFocusRequest';
 import { t } from '../../i18n/i18n';
-import { type FightTab, replayOffered, shownPlayerOverview, tabOffered, useApp } from '../../store';
+import { type FightTab, replayOffered, tabOffered, useApp } from '../../store';
 import { TABS, type TabEntry } from './fightTabs';
 
 /** The one panel every tab controls; its content follows the selected tab. */
@@ -28,12 +28,9 @@ const replayIcon = (
 /**
  * The fight's tab row: `lead` at its start, then the tabs with the Replay tab last; a whole run
  * has no replay. A pull set keeps the tabs it has not visible and focusable, disabled with the reason.
- * A player's overview selects the Overview tab, which on a player's page opens their overview.
  */
 export function TabBar({ lead }: { lead?: ReactNode }) {
-  const tab = useApp((s) => (shownPlayerOverview(s.details) ? 'overview' : s.tab));
-  const onPlayerPage = useApp((s) => ['player', 'ability'].includes(s.details.at(-1)?.kind ?? ''));
-  const setPlayerView = useApp((s) => s.setPlayerView);
+  const tab = useApp((s) => s.tab);
   const log = useApp((s) => s.log);
   const view = useApp((s) => s.view);
   const withReplay = useApp(replayOffered);
@@ -43,7 +40,7 @@ export function TabBar({ lead }: { lead?: ReactNode }) {
   const tabRefs = useRef<Map<FightTab, HTMLButtonElement>>(new Map());
   const reasonId = useId();
   useFocusRequest('tab', () => tabRefs.current.get(tab));
-  const select = (target: FightTab) => void (target === 'overview' && onPlayerPage ? setPlayerView('overview') : setTab(target));
+  const select = (target: FightTab) => void setTab(target);
 
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     // Focus can rest on a disabled tab, which never becomes the selected one.

@@ -61,7 +61,7 @@ const overview = (state: PlayerOverview['setup']): PlayerOverview => ({
 const abilityFilter: Filters = { ...initialState().filters, ability: [{ kind: 'name', name: 'Arcane Barrage' }] };
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), tab: 'damage', details: [{ kind: 'player', player: 4, view: 'overview' }] });
+  useApp.setState({ ...initialState(), tab: 'overview' });
   vi.mocked(itemTable).mockResolvedValue(null);
   vi.mocked(enchantTable).mockResolvedValue(null);
   vi.mocked(talentLayouts).mockResolvedValue(null);

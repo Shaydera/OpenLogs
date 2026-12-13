@@ -22,7 +22,7 @@ import {
 } from './test/reportFixtures';
 import { eventsPageFixture, timelineFixture } from './test/viewFixtures';
 import { currentDataGame } from './currentGame';
-import { type FightTab, initialState, navOf, tabOffered, useApp } from './store';
+import { type FightTab, focusedPlayer, initialState, navOf, playerViewShown, tabOffered, useApp } from './store';
 
 const playerOverviewStub = { player: playerDetailFixture.player, roster: playerDetailFixture.roster } as PlayerOverview;
 
@@ -207,7 +207,7 @@ describe('logs and pulls', () => {
     useApp.getState().selectCastsRow(PYRRIN_ROW);
     useApp.getState().setCastsSort({ key: 'cpm', desc: false });
     await useApp.getState().setRange({ startMs: 0, endMs: 1_000 });
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().openTarget(ENEMY);
 
     await useApp.getState().openFight(1);
     expect(useApp.getState()).toMatchObject({
@@ -235,7 +235,7 @@ describe('switching pulls', () => {
     await useApp.getState().setTab('damage');
     await useApp.getState().setReportView('timeline');
     await useApp.getState().setDeathCutoff(3);
-    await useApp.getState().select('source', { kind: 'player', actorId: 2 });
+    await useApp.getState().select('target', { kind: 'unit', name: ENEMY });
     await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
 
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
@@ -248,31 +248,6 @@ describe('switching pulls', () => {
       filters: { perspective: 'friendly', own: [], other: [], ability: [] },
     });
     expect(api.damageDoneReport).toHaveBeenLastCalledWith(LOG.id, 2, { ...WHOLE_PULL, deathCutoff: 3 });
-  });
-
-  it("keeps a player page under the player's id in the new pull", async () => {
-    await openPull();
-    await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
-
-    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 12 }]);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 2, 12, 'healing', WHOLE_PULL, OPEN);
-  });
-
-  it('drops to the tab when the player is not in the new pull', async () => {
-    vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) =>
-      fightIndex === 2 ? { ...SECOND_PULL, players: SECOND_PULL.players.filter((player) => player.name !== 'Pyrrin') } : overviewFixture,
-    );
-    await openPull();
-    await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
-    vi.mocked(api.playerDetail).mockClear();
-
-    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
-    expect(useApp.getState()).toMatchObject({ tab: 'healing', details: [] });
-    expect(api.playerDetail).not.toHaveBeenCalled();
-    expect(api.healingReport).toHaveBeenLastCalledWith(LOG.id, 2, WHOLE_PULL);
   });
 
   it('drops an enemy page the new pull does not have', async () => {
@@ -296,13 +271,13 @@ describe('switching pulls', () => {
     expect(useApp.getState()).toMatchObject({ details: [{ kind: 'target', name: ENEMY }], reportError: 'Error: The log could not be read' });
   });
 
-  it('closing a player page opened from the replay ends on a tab the new pull offers', async () => {
+  it('closing an enemy page opened from the replay ends on a tab the new pull offers', async () => {
     const pull = (index: number, run: FightRow['run']) => ({ index, name: 'Boss', run, runIndex: null, combat: null }) as unknown as FightRow;
     const WITH_RUN: LogView = { ...LOG, fights: [pull(1, null), pull(2, { key: null, instanceId: 230, killedBosses: 0, running: false, provisional: false })] };
     vi.mocked(api.openLog).mockResolvedValue(WITH_RUN);
     await openPull();
     await useApp.getState().setTab('replay');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().openTarget(ENEMY);
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
 
     await useApp.getState().closeDetail();
@@ -315,7 +290,7 @@ describe('switching pulls', () => {
     vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) => (fightIndex === 2 ? shifted : overviewFixture));
     await openPull();
     await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().focusPlayer(2);
     const first = navOf(useApp.getState());
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 3 });
@@ -323,14 +298,31 @@ describe('switching pulls', () => {
     vi.mocked(api.quickOverview).mockReturnValueOnce(new Promise<never>(() => {}));
     void useApp.getState().restoreNav(first);
     await useApp.getState().switchTo({ kind: 'fight', fightIndex: 4 });
-    const shown = useApp.getState().details;
-    expect(shown.length === 0 || (shown[0].kind === 'player' && shown[0].player === 2)).toBe(true);
+    const focus = focusedPlayer(useApp.getState());
+    expect(focus === null || focus === 2).toBe(true);
+  });
+
+  it('a pull switch carries the focus by name', async () => {
+    await openPull();
+    await useApp.getState().setTab('deaths');
+    await useApp.getState().focusPlayer(2);
+
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 2 });
+    expect(focusedPlayer(useApp.getState())).toBe(12);
+    expect(api.deathsReport).toHaveBeenLastCalledWith(LOG.id, 2, WHOLE_PULL, { ...OPEN, target: [{ kind: 'player', actorId: 12 }] });
+
+    vi.mocked(api.quickOverview).mockImplementation(async (_log, fightIndex) =>
+      fightIndex === 3 ? { ...overviewFixture, players: overviewFixture.players.filter((player) => player.name !== 'Pyrrin') } : overviewOf(fightIndex),
+    );
+    await useApp.getState().switchTo({ kind: 'fight', fightIndex: 3 });
+    expect(focusedPlayer(useApp.getState())).toBeNull();
+    expect(useApp.getState().filters.own).toEqual([]);
   });
 
   it('ends on the last of two quick switches', async () => {
     await openPull();
     await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().focusPlayer(2);
     const second = deferred<QuickOverview>();
     const third = deferred<QuickOverview>();
     vi.mocked(api.quickOverview).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise);
@@ -341,8 +333,9 @@ describe('switching pulls', () => {
     await toThird;
     second.resolve(SECOND_PULL);
     await toSecond;
-    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, overview: overviewFixture, details: [{ kind: 'player', player: 2 }] });
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 3, 2, 'healing', WHOLE_PULL, OPEN);
+    expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, overview: overviewFixture });
+    expect(focusedPlayer(useApp.getState())).toBe(2);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 3, 2, 'healing', WHOLE_PULL, { ...OPEN, source: [{ kind: 'player', actorId: 2 }] });
   });
 });
 
@@ -406,123 +399,93 @@ describe('reports', () => {
 });
 
 describe('detail stack', () => {
-  it('opens a player with the tab metric, keeps range and Aug mode, and closes back to the report', async () => {
+  const pyrrin = { kind: 'player', actorId: 2 } as const;
+  const faelan = { kind: 'player', actorId: 4 } as const;
+
+  it("loads the focused player's page with the tab metric, range and Aug mode, and the report once the focus is gone", async () => {
     await openPull();
     await useApp.getState().setTab('healing');
     await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
-    await useApp.getState().openPlayer(2);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', { startMs: 0, endMs: 60_000, attribution: 'reattributed', includeOverkill: false, deathCutoff: null }, OPEN);
+    await useApp.getState().focusPlayer(2);
+    const range = { startMs: 0, endMs: 60_000, attribution: 'reattributed', includeOverkill: false, deathCutoff: null };
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', range, { ...OPEN, source: [pyrrin] });
     expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
 
     await useApp.getState().setAttribution('augmented');
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', { startMs: 0, endMs: 60_000, attribution: 'augmented', includeOverkill: false, deathCutoff: null }, OPEN);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', { ...range, attribution: 'augmented' }, { ...OPEN, source: [pyrrin] });
 
-    await useApp.getState().closeDetail();
-    expect(useApp.getState().details).toEqual([]);
-    expect(api.healingReport).toHaveBeenLastCalledWith(LOG.id, 1, { startMs: 0, endMs: 60_000, attribution: 'augmented', includeOverkill: false, deathCutoff: null });
+    await useApp.getState().focusPlayer(null);
+    expect(api.healingReport).toHaveBeenLastCalledWith(LOG.id, 1, { ...range, attribution: 'augmented' });
   });
 
-  it('requests the player overview for the open player and reloads it when the inputs change', async () => {
+  it("reloads the focused player's overview when the range changes", async () => {
     await openPull();
-    await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
-    await useApp.getState().setPlayerView('overview');
+    await useApp.getState().focusPlayer(2);
     expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 2, WHOLE_PULL);
-    expect(useApp.getState().report).toEqual({ tab: 'playerOverview', data: playerOverviewStub });
-    expect(useApp.getState().tab).toBe('healing');
-
     await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
     expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 2, { ...WHOLE_PULL, startMs: 0, endMs: 60_000 });
   });
 
-  it('keeps the overview when another player is opened from it', async () => {
+  it('focusing the focused player again loads nothing', async () => {
     await openPull();
-    await useApp.getState().openPlayer(2);
-    await useApp.getState().setPlayerView('overview');
-    await useApp.getState().openPlayer(3, 'overview');
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 3, view: 'overview' }]);
-    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 3, WHOLE_PULL);
-  });
-
-  it('pressing the shown player view loads nothing again', async () => {
-    await openPull();
-    await useApp.getState().openPlayer(2, 'overview');
-    await useApp.getState().setPlayerView('overview');
+    await useApp.getState().focusPlayer(2);
+    await useApp.getState().focusPlayer(2);
     expect(api.playerOverview).toHaveBeenCalledTimes(1);
   });
 
-  it('loads the player detail again when switching from the overview to a metric', async () => {
+  it('the metric tabs show the focused player of their metric', async () => {
     await openPull();
-    await useApp.getState().openPlayer(2);
-    await useApp.getState().setPlayerView('overview');
-    await useApp.getState().setPlayerView('healing');
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, OPEN);
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
-    expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
-  });
-
-  it('a metric tab opens that metric page of the player whose overview is shown', async () => {
-    await openPull();
-    await useApp.getState().openPlayer(2, 'overview');
+    await useApp.getState().focusPlayer(2);
     await useApp.getState().setTab('damage');
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'damage', WHOLE_PULL, OPEN);
-
-    await useApp.getState().setPlayerView('overview');
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'damage', WHOLE_PULL, { ...OPEN, source: [pyrrin] });
     await useApp.getState().setTab('healing');
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, OPEN);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 'healing', WHOLE_PULL, { ...OPEN, source: [pyrrin] });
+    expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
   });
 
   it('shows the overview of the player whose ability page is shown', async () => {
     await openPull();
     await useApp.getState().openAbilityOf(3, 1001, 'damage');
-    await useApp.getState().setPlayerView('overview');
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 3, view: 'overview' }]);
+    await useApp.getState().setTab('overview');
+    expect(useApp.getState().details).toEqual([]);
     expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, 3, WHOLE_PULL);
   });
 
-  it('opens players from Damage Taken in the damage view and forgets that origin on a tab change', async () => {
+  it('keeps the Damage Taken table for a focus, narrowed to what the player took', async () => {
     await openPull();
     await useApp.getState().setTab('taken');
-    await useApp.getState().openPlayer(4);
-    expect(useApp.getState().tab).toBe('damage');
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'damage', WHOLE_PULL, OPEN);
-
-    await useApp.getState().setTab('healing');
-    await useApp.getState().closeDetail();
-    expect(useApp.getState().tab).toBe('healing');
-
-    await useApp.getState().openPlayer(4, 'overview');
-    await useApp.getState().setTab('overview');
-    expect(useApp.getState().details).toEqual([]);
+    await useApp.getState().focusPlayer(4);
+    expect(useApp.getState().tab).toBe('taken');
+    expect(api.damageTakenReport).toHaveBeenLastCalledWith(LOG.id, 1, WHOLE_PULL);
+    expect(vi.mocked(api.breakdownReport).mock.calls.at(-1)![3]).toEqual({ ...OPEN, target: [faelan] });
   });
 
-  it('drills from player to ability and back, keeping the loaded ability name below other pages', async () => {
+  it('drills from the focused player to an ability and back, keeping the loaded ability name below other pages', async () => {
     await openPull();
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().focusPlayer(4);
     await useApp.getState().openAbility(44425, null);
     const ability = { kind: 'ability', player: 4, spellId: 44425, pet: null, spellName: 'Arcane Barrage' };
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 4 }, ability]);
-    expect(api.abilityDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 44425, null, 'damage', WHOLE_PULL, OPEN);
+    expect(useApp.getState().details).toEqual([ability]);
+    expect(api.abilityDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 44425, null, 'damage', WHOLE_PULL, { ...OPEN, source: [faelan] });
     expect(useApp.getState().report).toEqual({ tab: 'ability', data: abilityDetailFixture });
 
     await useApp.getState().openTarget(ENEMY);
-    expect(useApp.getState().details[1]).toEqual(ability);
+    expect(useApp.getState().details[0]).toEqual(ability);
     await useApp.getState().back();
     await useApp.getState().back();
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 4 }]);
+    expect(useApp.getState().details).toEqual([]);
     expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
   });
 
   it('shows the player when the metric changes on an ability page', async () => {
     await openPull();
     await useApp.getState().setTab('damage');
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().focusPlayer(4);
     await useApp.getState().openAbility(44425, null);
     await useApp.getState().setTab('healing');
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 4 }]);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'healing', WHOLE_PULL, OPEN);
+    expect(useApp.getState().details).toEqual([]);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'healing', WHOLE_PULL, { ...OPEN, source: [faelan] });
     expect(api.abilityDetail).toHaveBeenCalledTimes(1);
   });
 
@@ -544,19 +507,13 @@ describe('detail stack', () => {
     expect(useApp.getState().details).toEqual([]);
   });
 
-  it('keeps an enemy below the player and ability pages opened on top of it', async () => {
+  it("keeps an enemy below an ability of the focused player opened on top of it", async () => {
     await openPull();
+    await useApp.getState().focusPlayer(3);
     await useApp.getState().openTarget(ENEMY);
-    await useApp.getState().openPlayer(4);
-    await useApp.getState().openPlayer(3);
-    expect(useApp.getState().details).toEqual([
-      { kind: 'target', name: ENEMY },
-      { kind: 'player', player: 3 },
-    ]);
     await useApp.getState().openAbilityOf(3, 44425, 'damage');
-    expect(useApp.getState().details).toHaveLength(3);
+    expect(useApp.getState().details).toHaveLength(2);
 
-    await useApp.getState().back();
     await useApp.getState().back();
     expect(useApp.getState().details).toEqual([{ kind: 'target', name: ENEMY }]);
     expect(useApp.getState().report).toEqual({ tab: 'target', data: targetDetailFixture });
@@ -564,11 +521,11 @@ describe('detail stack', () => {
 
   it('shows a lower page of the stack from the breadcrumb and ignores other depths', async () => {
     await openPull();
+    await useApp.getState().focusPlayer(4);
     await useApp.getState().openTarget(ENEMY);
-    await useApp.getState().openPlayer(4);
     await useApp.getState().openAbility(44425, null);
-    for (const depth of [2, 3, -1]) await useApp.getState().showDetailAt(depth);
-    expect(useApp.getState().details).toHaveLength(3);
+    for (const depth of [1, 2, -1]) await useApp.getState().showDetailAt(depth);
+    expect(useApp.getState().details).toHaveLength(2);
     expect(api.abilityDetail).toHaveBeenCalledTimes(1);
 
     await useApp.getState().showDetailAt(0);
@@ -578,14 +535,181 @@ describe('detail stack', () => {
   });
 });
 
+describe('player focus', () => {
+  const FAELAN = 4;
+  const faelan = { kind: 'player', actorId: FAELAN } as const;
+  const enemy = { kind: 'unit', name: ENEMY } as const;
+
+  it('focusPlayer keeps the tab and narrows it', async () => {
+    await openPull();
+    await useApp.getState().setTab('deaths');
+    await useApp.getState().focusPlayer(FAELAN);
+    const s = useApp.getState();
+    expect(s).toMatchObject({ tab: 'deaths', details: [] });
+    expect(s.filters.own).toEqual([faelan]);
+    expect(focusedPlayer(s)).toBe(FAELAN);
+    expect(api.deathsReport).toHaveBeenLastCalledWith(LOG.id, 1, WHOLE_PULL, { ...OPEN, target: [faelan] });
+  });
+
+  it('focusPlayer(null) shows all players again in the same tab', async () => {
+    await openPull();
+    await useApp.getState().setTab('deaths');
+    await useApp.getState().focusPlayer(FAELAN);
+    await useApp.getState().focusPlayer(null);
+    expect(useApp.getState()).toMatchObject({ tab: 'deaths', filters: { own: [] }, focusRequest: null });
+    expect(api.deathsReport).toHaveBeenLastCalledWith(LOG.id, 1, WHOLE_PULL, OPEN);
+  });
+
+  it('focusing the player of the chosen death keeps that death', async () => {
+    await openPull();
+    await useApp.getState().setTab('deaths');
+    useApp.getState().selectDeath(FAELAN, 239_100);
+    await useApp.getState().focusPlayer(FAELAN);
+    expect(useApp.getState().focusDeath).toMatchObject({ player: FAELAN, t: 239_100 });
+    await useApp.getState().focusPlayer(2);
+    expect(useApp.getState().focusDeath).toBeNull();
+  });
+
+  it('a focus on Damage Done loads the player page, and in the timeline the narrowed key figures instead', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    vi.mocked(api.breakdownReport).mockRejectedValue('The breakdown could not be calculated');
+    await useApp.getState().focusPlayer(FAELAN);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, FAELAN, 'damage', WHOLE_PULL, { ...OPEN, source: [faelan] });
+    expect(useApp.getState()).toMatchObject({ report: { tab: 'player', data: playerDetailFixture }, reportError: null });
+
+    vi.mocked(api.breakdownReport).mockResolvedValue(breakdownFixture);
+    vi.mocked(api.playerDetail).mockClear();
+    await useApp.getState().setReportView('timeline');
+    expect(api.playerDetail).not.toHaveBeenCalled();
+    expect(useApp.getState()).toMatchObject({ report: { tab: 'damage' }, breakdown: breakdownFixture, timeline: timelineFixture });
+    expect(vi.mocked(api.breakdownReport).mock.calls.at(-1)![3]).toEqual({ ...OPEN, source: [faelan] });
+
+    await useApp.getState().setReportView('table');
+    expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
+
+    await useApp.getState().setTab('overview');
+    expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, FAELAN, WHOLE_PULL);
+    expect(useApp.getState().report).toEqual({ tab: 'playerOverview', data: playerOverviewStub });
+  });
+
+  it('a player clicked while viewed as enemies is focused as a friendly', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().setPerspective('enemy');
+    await useApp.getState().select('source', enemy);
+    await useApp.getState().focusPlayer(FAELAN);
+    expect(useApp.getState().filters).toMatchObject({ perspective: 'friendly', own: [faelan], other: [enemy] });
+  });
+
+  it('shows the player view on the Overview and on the Damage Done and Healing tables, under no sub-page', () => {
+    const shown = (tab: FightTab, more: Partial<Parameters<typeof playerViewShown>[0]> = {}) =>
+      playerViewShown({
+        view: { kind: 'fight', fightIndex: 1 },
+        comparison: null,
+        filters: { ...initialState().filters, own: [faelan] },
+        tab,
+        details: [],
+        reportView: 'table',
+        ...more,
+      });
+    expect(shown('overview')).toBe(true);
+    expect(shown('overview', { reportView: 'timeline' })).toBe(true);
+    expect(shown('healing')).toBe(true);
+    expect(shown('damage', { reportView: 'timeline' })).toBe(false);
+    expect(shown('damage', { details: [{ kind: 'ability', player: FAELAN, spellId: 44425, pet: null }] })).toBe(false);
+    expect(shown('deaths')).toBe(false);
+  });
+
+  it('the focus is no focus for a pet or two units', () => {
+    const filtered = (own: UnitRef[]) => ({ view: { kind: 'fight', fightIndex: 1 } as const, comparison: null, filters: { ...initialState().filters, own } });
+    expect(focusedPlayer(filtered([{ kind: 'pet', owner: FAELAN, name: 'Wolf' }]))).toBeNull();
+    expect(focusedPlayer(filtered([faelan, { kind: 'player', actorId: 3 }]))).toBeNull();
+  });
+
+  it('navOf carries the focus', async () => {
+    await openPull();
+    await useApp.getState().focusPlayer(FAELAN);
+    expect(navOf(useApp.getState()).focus).toBe(FAELAN);
+  });
+
+  it('restoreNav brings the focus back and removes it', async () => {
+    await openPull();
+    await useApp.getState().setTab('damage');
+    await useApp.getState().select('target', enemy);
+    await useApp.getState().focusPlayer(FAELAN);
+    const focused = navOf(useApp.getState());
+    await useApp.getState().focusPlayer(null);
+    await useApp.getState().setTab('casts');
+
+    await useApp.getState().restoreNav(focused);
+    expect(useApp.getState().tab).toBe('damage');
+    expect(focusedPlayer(useApp.getState())).toBe(FAELAN);
+
+    await useApp.getState().restoreNav({ ...focused, focus: null });
+    expect(focusedPlayer(useApp.getState())).toBeNull();
+    expect(useApp.getState().filters.other).toEqual([enemy]);
+  });
+
+  it('opening an ability of another player focuses that player', async () => {
+    await openPull();
+    await useApp.getState().setTab('casts');
+    await useApp.getState().openAbilityOf(FAELAN, 44425, 'damage');
+    expect(useApp.getState().tab).toBe('damage');
+    expect(focusedPlayer(useApp.getState())).toBe(FAELAN);
+    expect(useApp.getState().details).toEqual([expect.objectContaining({ kind: 'ability', player: FAELAN, spellId: 44425 })]);
+
+    await useApp.getState().back();
+    expect(useApp.getState()).toMatchObject({ tab: 'damage', details: [] });
+    expect(focusedPlayer(useApp.getState())).toBe(FAELAN);
+    expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
+  });
+
+  it('opening an ability of the focused player returns to where the link was', async () => {
+    await openPull();
+    await useApp.getState().focusPlayer(FAELAN);
+    await useApp.getState().openAbilityOf(FAELAN, 44425, 'damage');
+    expect(useApp.getState()).toMatchObject({ tab: 'damage', details: [expect.objectContaining({ kind: 'ability', player: FAELAN })] });
+
+    await useApp.getState().back();
+    expect(useApp.getState()).toMatchObject({ tab: 'overview', details: [], report: { tab: 'playerOverview' } });
+    expect(focusedPlayer(useApp.getState())).toBe(FAELAN);
+  });
+
+  it('the comparison resets the focus and Back brings it back', async () => {
+    await openPull();
+    await useApp.getState().focusPlayer(FAELAN);
+    const focused = navOf(useApp.getState());
+    await useApp.getState().openComparison(2);
+    expect(useApp.getState().filters.own).toEqual([]);
+
+    await useApp.getState().restoreNav(focused);
+    expect(useApp.getState().comparison).toBeNull();
+    expect(focusedPlayer(useApp.getState())).toBe(FAELAN);
+  });
+
+  it('the replay selects the focused unit and keeps a unit picked since', async () => {
+    await openPull();
+    await useApp.getState().focusPlayer(FAELAN);
+    await useApp.getState().setTab('replay');
+    expect(useApp.getState().replay.selected).toBe(FAELAN);
+
+    useApp.getState().selectReplayUnit(3);
+    await useApp.getState().setRange({ startMs: 0, endMs: 60_000 });
+    expect(useApp.getState().replay.selected).toBe(3);
+    await useApp.getState().focusPlayer(2);
+    expect(useApp.getState().replay.selected).toBe(2);
+  });
+});
+
 describe('detail origin', () => {
-  it('returns to the Deaths tab and the chosen death a player page was opened from', async () => {
+  it('returns to the Deaths tab and the chosen death an enemy page was opened from', async () => {
     await openPull();
     await useApp.getState().openDeathRecap(4, 239_100);
     expect(useApp.getState()).toMatchObject({ tab: 'deaths', focusDeath: { player: 4, t: 239_100 }, report: { tab: 'deaths', data: deathsReportFixture } });
 
     useApp.getState().selectDeath(4, 239_050);
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().openTarget(ENEMY);
     expect(useApp.getState().tab).toBe('damage');
     await useApp.getState().back();
     expect(useApp.getState()).toMatchObject({
@@ -599,30 +723,6 @@ describe('detail origin', () => {
     await useApp.getState().setTab('casts');
     expect(useApp.getState().focusDeath).toBeNull();
   });
-
-  it("walks back through a player's ability to the Casts tab and keeps its selection", async () => {
-    await openPull();
-    await useApp.getState().setTab('casts');
-    useApp.getState().selectCastsRow(PYRRIN_ROW);
-    useApp.getState().setCastsSort({ key: 'cpm', desc: false });
-    await useApp.getState().openAbilityOf(2, 774, 'healing');
-    expect(useApp.getState().tab).toBe('healing');
-    expect(useApp.getState().details).toEqual([
-      { kind: 'player', player: 2 },
-      { kind: 'ability', player: 2, spellId: 774, pet: null },
-    ]);
-    expect(api.abilityDetail).toHaveBeenLastCalledWith(LOG.id, 1, 2, 774, null, 'healing', WHOLE_PULL, OPEN);
-
-    await useApp.getState().back();
-    expect(useApp.getState().details).toEqual([{ kind: 'player', player: 2 }]);
-    await useApp.getState().closeDetail();
-    expect(useApp.getState()).toMatchObject({
-      tab: 'casts',
-      report: { tab: 'casts', data: castsReportFixture },
-      castsRow: PYRRIN_ROW,
-      castsSort: { key: 'cpm', desc: false },
-    });
-  });
 });
 
 describe('focus requests', () => {
@@ -631,7 +731,7 @@ describe('focus requests', () => {
     expect(useApp.getState().focusRequest).toBe('fight');
     await useApp.getState().setTab('deaths');
     expect(useApp.getState().focusRequest).toBeNull();
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().focusPlayer(4);
     expect(useApp.getState().focusRequest).toBe('page');
     await useApp.getState().setRange({ startMs: 0, endMs: 10_000 });
     expect(useApp.getState().focusRequest).toBeNull();
@@ -640,8 +740,9 @@ describe('focus requests', () => {
     useApp.getState().consumeFocus();
     expect(useApp.getState().focusRequest).toBeNull();
 
+    await useApp.getState().setTab('damage');
     vi.mocked(api.playerDetail).mockRejectedValueOnce('Actor 99 is not a player of this pull');
-    await useApp.getState().openPlayer(99);
+    await useApp.getState().focusPlayer(99);
     expect(useApp.getState().reportError).toBe('Actor 99 is not a player of this pull');
     expect(useApp.getState().focusRequest).toBeNull();
 
@@ -1154,13 +1255,13 @@ describe('view filters', () => {
   it('sends the scope with the breakdown and resets it for another pull', async () => {
     await openPull();
     await useApp.getState().setTab('damage');
-    await useApp.getState().select('source', { kind: 'player', actorId: 3 });
+    await useApp.getState().select('target', { kind: 'unit', name: ENEMY });
     const last = vi.mocked(api.breakdownReport).mock.calls.at(-1)!;
-    expect(last[3]).toEqual({ perspective: 'friendly', source: [{ kind: 'player', actorId: 3 }], target: [], ability: [] });
+    expect(last[3]).toEqual({ perspective: 'friendly', source: [], target: [{ kind: 'unit', name: ENEMY }], ability: [] });
     expect(last[5]).toBe('source');
     expect(useApp.getState().breakdown).toBe(breakdownFixture);
     await useApp.getState().openFight(2);
-    expect(useApp.getState().scope.source).toEqual([]);
+    expect(useApp.getState().scope.target).toEqual([]);
   });
 
   it('keeps each selection on its side across tabs', async () => {
@@ -1297,22 +1398,18 @@ describe('view filters', () => {
     expect(api.resourcesReport).toHaveBeenLastCalledWith(LOG.id, 1, { startMs: 40_000, endMs: 60_000, attribution: 'reattributed', includeOverkill: false, deathCutoff: null }, scope);
   });
 
-  it('hands the page filter to a detail page by side, also from an Enemies view', async () => {
+  it('hands the page filter to the player page', async () => {
     const enemy = { kind: 'unit', name: ENEMY } as const;
     const execute = { kind: 'name', name: 'Execute' } as const;
     await openPull();
     await useApp.getState().setTab('damage');
     await useApp.getState().select('target', enemy);
     await useApp.getState().select('ability', execute);
-    await useApp.getState().openPlayer(4);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'damage', WHOLE_PULL, { ...OPEN, target: [enemy], ability: [execute] });
-    await useApp.getState().closeDetail();
-    await useApp.getState().setPerspective('enemy');
-    await useApp.getState().openPlayer(4);
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'damage', WHOLE_PULL, { ...OPEN, target: [enemy] });
+    await useApp.getState().focusPlayer(4);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'damage', WHOLE_PULL, { ...OPEN, source: [{ kind: 'player', actorId: 4 }], target: [enemy], ability: [execute] });
   });
 
-  it('hands an Enemies view to the ability and target pages with the friendly side as source', async () => {
+  it('hands an Enemies view to the target page with the friendly side as source', async () => {
     const enemy = { kind: 'unit', name: ENEMY } as const;
     const healer = { kind: 'player', actorId: 2 } as const;
     await openPull();
@@ -1320,12 +1417,8 @@ describe('view filters', () => {
     await useApp.getState().setPerspective('enemy');
     await useApp.getState().select('source', enemy);
     await useApp.getState().select('target', healer);
-    const page = { ...OPEN, source: [healer], target: [enemy] };
-    await useApp.getState().openPlayer(4);
-    await useApp.getState().openAbility(44425, null);
-    expect(api.abilityDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 44425, null, 'damage', WHOLE_PULL, page);
     await useApp.getState().openTarget(ENEMY);
-    expect(api.targetDetail).toHaveBeenLastCalledWith(LOG.id, 1, ENEMY, WHOLE_PULL, page);
+    expect(api.targetDetail).toHaveBeenLastCalledWith(LOG.id, 1, ENEMY, WHOLE_PULL, { ...OPEN, source: [healer], target: [enemy] });
   });
 
   it('clears only the selections behind the page dimensions, by side', async () => {
@@ -1338,12 +1431,12 @@ describe('view filters', () => {
     await useApp.getState().select('source', enemy);
     await useApp.getState().select('target', healer);
     await useApp.getState().select('ability', execute);
-    await useApp.getState().openPlayer(4);
+    await useApp.getState().openTarget(ENEMY);
     await useApp.getState().clearPageFilter(['target']);
     expect(useApp.getState().filters).toEqual({ perspective: 'enemy', own: [], other: [healer], ability: [execute] });
     await useApp.getState().clearPageFilter(['ability']);
     expect(useApp.getState().filters).toEqual({ perspective: 'enemy', own: [], other: [healer], ability: [] });
-    expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, 4, 'damage', WHOLE_PULL, { ...OPEN, source: [healer] });
+    expect(api.targetDetail).toHaveBeenLastCalledWith(LOG.id, 1, ENEMY, WHOLE_PULL, { ...OPEN, source: [healer] });
   });
 
   it('maps the own and other selection onto every tab by its sides and resets them for another pull', async () => {
@@ -1865,23 +1958,52 @@ describe('live refresh', () => {
     await useApp.getState().openLog(chosen(LIVE));
     await useApp.getState().openFight(2);
     await useApp.getState().setTab('healing');
-    await useApp.getState().openPlayer(2);
+    await useApp.getState().openTarget(ENEMY);
     vi.mocked(api.followLog).mockResolvedValueOnce(GROWN);
     await vi.advanceTimersByTimeAsync(2000);
     expect(useApp.getState()).toMatchObject({ view: { kind: 'fight', fightIndex: 3 }, tab: 'healing', details: [], navReplace: true });
   });
 
+  it('carries the focus by name to the new pull a viewer of the newest pull moves on to', async () => {
+    const moved: QuickOverview = { ...overviewFixture, players: overviewFixture.players.map((player) => ({ ...player, actorId: player.actorId + 10 })) };
+    await useApp.getState().openLog(chosen(LIVE));
+    await useApp.getState().openFight(2);
+    await useApp.getState().setTab('deaths');
+    await useApp.getState().focusPlayer(2);
+    vi.mocked(api.quickOverview).mockResolvedValue(moved);
+    vi.mocked(api.followLog).mockResolvedValueOnce(GROWN);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 3 });
+    expect(focusedPlayer(useApp.getState())).toBe(12);
+    expect(api.deathsReport).toHaveBeenLastCalledWith(LIVE.id, 3, WHOLE_PULL, { ...OPEN, target: [{ kind: 'player', actorId: 12 }] });
+  });
+
+  const run = (durationMs: number): FightRow => ({
+    ...wipe(1),
+    name: 'Blackrock Depths',
+    encounterId: 0,
+    outcome: 'incomplete',
+    durationMs,
+    run: { key: null, instanceId: 230, killedBosses: 0, running: true, provisional: true },
+  });
+  const inRun = (index: number): FightRow => ({ ...wipe(index), runIndex: 1 });
+  const RUNNING: LogView = { ...LOG, fights: [run(600_000), inRun(2)] };
+
+  it('keeps the focus when the shown run is read again', async () => {
+    vi.mocked(api.openLog).mockResolvedValue(RUNNING);
+    await useApp.getState().openLog(chosen(RUNNING));
+    await useApp.getState().openFight(1);
+    await useApp.getState().setTab('damage');
+    await useApp.getState().focusPlayer(2);
+    vi.mocked(api.followLog).mockResolvedValueOnce({ ...RUNNING, fights: [run(900_000), inRun(2), inRun(3)] });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(useApp.getState().view).toEqual({ kind: 'fight', fightIndex: 1 });
+    expect(focusedPlayer(useApp.getState())).toBe(2);
+    expect(api.playerDetail).toHaveBeenLastCalledWith(RUNNING.id, 1, 2, 'damage', WHOLE_PULL, { ...OPEN, source: [{ kind: 'player', actorId: 2 }] });
+    expect(api.playerDetail).toHaveBeenCalledTimes(2);
+  });
+
   it('reads a shown running run again where it is when one of its pulls arrives', async () => {
-    const run = (durationMs: number): FightRow => ({
-      ...wipe(1),
-      name: 'Blackrock Depths',
-      encounterId: 0,
-      outcome: 'incomplete',
-      durationMs,
-      run: { key: null, instanceId: 230, killedBosses: 0, running: true, provisional: true },
-    });
-    const inRun = (index: number): FightRow => ({ ...wipe(index), runIndex: 1 });
-    const RUNNING: LogView = { ...LOG, fights: [run(600_000), inRun(2)] };
     vi.mocked(api.openLog).mockResolvedValue(RUNNING);
     await useApp.getState().openLog(chosen(RUNNING));
     await useApp.getState().openFight(1);
