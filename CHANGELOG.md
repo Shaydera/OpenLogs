@@ -2,7 +2,9 @@
 
 Notable changes in each OpenLogs release. Earlier releases are described on the [releases page](https://github.com/Shaydera/OpenLogs/releases).
 
-## 0.4.0 - 2026-12-13
+## 0.4.1 - 2026-12-14
+
+0.4.0 was only out briefly, so this release lists its changes again.
 
 ### Highlights
 
@@ -18,9 +20,17 @@ Notable changes in each OpenLogs release. Earlier releases are described on the 
 - "Compare with…" shows each pull's start time.
 - The player overview loads faster.
 
+### Fixes
+
+- WoW Forever items show their names again. In 0.4.0 many of them showed only their item ID, because part of the game data download had failed.
+
 ### Good to know
 
 - Gear, stats and talents are shown for Retail and WoW Forever logs.
-- Logs you opened before are indexed again the first time you open them in 0.4.0.
+- Logs you opened with 0.3.1 or earlier are indexed again the first time you open them.
 
-**Full Changelog**: https://github.com/Shaydera/OpenLogs/compare/v0.3.1...v0.4.0
+**Full Changelog**: https://github.com/Shaydera/OpenLogs/compare/v0.3.1...v0.4.1
+
+## 0.4.0 - 2026-12-13
+
+Listed under 0.4.1, which fixes WoW Forever item names and was released right after it.
