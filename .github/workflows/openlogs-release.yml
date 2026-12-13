@@ -226,7 +226,13 @@ jobs:
             echo "::error::Release already exists. Inspect its draft/assets; never silently replace a published release."
             exit 1
           fi
-          create_flags=(--draft --verify-tag --generate-notes)
+          create_flags=(--draft --verify-tag)
+          python3 .github/scripts/release-notes.py "$RELEASE_TAG" > release-notes.md
+          if [[ -s release-notes.md ]]; then
+            create_flags+=(--notes-file release-notes.md)
+          else
+            create_flags+=(--generate-notes)
+          fi
           publish_flags=(--draft=false)
           if [[ "$PRERELEASE" == 'true' ]]; then
             create_flags+=(--prerelease)
