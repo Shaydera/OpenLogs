@@ -120,7 +120,7 @@ cargo run -p openlogs-cli -- dump-fights path/to/WoWCombatLog.txt
 
 ## Data sources
 
-Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. The website also ships the images, so it sends no requests to third parties; the desktop app loads them from the Wowhead CDN. Without a network connection the app still works; missing images show the initials of their name instead.
+Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. Each complete export also replaces the package on the `game-data` release, which a release ships when its own export fails. A package uploaded the same day (UTC) is used without exporting; to upload one, run `python .github/scripts/game-data-package.py upload ui/public/game-data` after the export. The website also ships the images, so it sends no requests to third parties; the desktop app loads them from the Wowhead CDN. Without a network connection the app still works; missing images show the initials of their name instead.
 
 World of Warcraft is a trademark of Blizzard Entertainment. OpenLogs is not affiliated with Blizzard or RPGLogs.
 
