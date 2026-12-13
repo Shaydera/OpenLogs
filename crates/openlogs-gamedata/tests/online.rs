@@ -1,15 +1,16 @@
 //! Hits the real services. `cargo test -p openlogs-gamedata --test online -- --ignored`
 
 use openlogs_gamedata::{
-    HttpFetch, download_dungeons, download_forever_tables, download_map_art,
-    download_retail_tables, download_spell_classes,
+    FOREVER_PRODUCT, HttpFetch, RETAIL_PRODUCT, download_dungeons, download_forever_tables,
+    download_map_art, download_retail_tables, download_spell_classes, latest_build,
 };
 
 #[test]
 #[ignore = "needs network access to wago.tools"]
 fn wago_tools_provides_every_table() {
     let fetch = HttpFetch::for_bulk_data();
-    let retail = download_retail_tables(&fetch).unwrap();
+    let build = latest_build(&fetch, RETAIL_PRODUCT).unwrap();
+    let retail = download_retail_tables(&fetch, &build).unwrap();
     let spells = &retail.spells;
     assert!(
         spells.icons.len() > 100_000,
@@ -24,7 +25,7 @@ fn wago_tools_provides_every_table() {
         spells.channels.contains(5143),
         "Arcane Missiles is channelled"
     );
-    let classes = download_spell_classes(&fetch).unwrap();
+    let classes = download_spell_classes(&fetch, &build).unwrap();
     assert!(
         classes.class_spell_count() > 10_000,
         "got {} class spells",
@@ -44,12 +45,12 @@ fn wago_tools_provides_every_table() {
         !classes.is_crowd_control(133),
         "Fireball is no crowd control"
     );
-    let dungeons = download_dungeons(&fetch).unwrap();
+    let dungeons = download_dungeons(&fetch, &build).unwrap();
     assert!(dungeons.len() > 80, "got {} keys", dungeons.len());
     let portraits = &retail.boss_portraits;
     assert!(portraits.len() > 1_000, "got {} portraits", portraits.len());
     assert!(portraits.portrait(3492).is_some(), "Ula'tek has a portrait");
-    let map_art = download_map_art(&fetch).unwrap();
+    let map_art = download_map_art(&fetch, &build).unwrap();
     assert!(
         map_art.maps.len() > 1_000,
         "got {} maps",
@@ -74,7 +75,9 @@ fn wago_tools_provides_every_table() {
 #[test]
 #[ignore = "needs network access to wago.tools"]
 fn wago_tools_provides_the_forever_tables() {
-    let tables = download_forever_tables(&HttpFetch::for_bulk_data()).unwrap();
+    let fetch = HttpFetch::for_bulk_data();
+    let build = latest_build(&fetch, FOREVER_PRODUCT).unwrap();
+    let tables = download_forever_tables(&fetch, &build).unwrap();
     assert!(tables.build.starts_with("1."), "got build {}", tables.build);
     assert!(
         tables.spells.icons.icon(5487).is_some(),

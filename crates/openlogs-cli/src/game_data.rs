@@ -4,9 +4,9 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openlogs_gamedata::{
-    ForeverTables, HotfixCrawl, HttpFetch, RetailTables, Retry, Retrying, download_dungeons,
-    download_forever_tables, download_map_art, download_retail_tables, download_spell_classes,
-    merge_forever_item_hotfixes,
+    FOREVER_PRODUCT, ForeverTables, HotfixCrawl, HttpFetch, RETAIL_PRODUCT, RetailTables, Retry,
+    Retrying, download_dungeons, download_forever_tables, download_map_art, download_retail_tables,
+    download_spell_classes, latest_build, merge_forever_item_hotfixes,
 };
 
 /// Downloads the game data from wago.tools into the files the app loads from `game-data/`.
@@ -15,16 +15,17 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
         inner: HttpFetch::for_bulk_data(),
         retry: Retry::DOWNLOADS,
     };
+    let build = latest_build(&fetch, RETAIL_PRODUCT)?;
     let RetailTables {
         spells,
         gear,
         talent_layouts,
         boss_portraits: portraits,
-    } = download_retail_tables(&fetch)?;
-    let spell_classes = download_spell_classes(&fetch)?;
-    let dungeons = download_dungeons(&fetch)?;
-    let map_art = download_map_art(&fetch)?;
-    let mut forever = download_forever_tables(&fetch)?;
+    } = download_retail_tables(&fetch, &build)?;
+    let spell_classes = download_spell_classes(&fetch, &build)?;
+    let dungeons = download_dungeons(&fetch, &build)?;
+    let map_art = download_map_art(&fetch, &build)?;
+    let mut forever = download_forever_tables(&fetch, &latest_build(&fetch, FOREVER_PRODUCT)?)?;
     let item_hotfixes = if skip_item_hotfixes {
         0
     } else {
@@ -78,6 +79,7 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     // Written last: the app reads the tables only once the manifest names them.
     let manifest = serde_json::json!({
         "fetchedUnixMs": fetched_unix_ms,
+        "build": build,
         "spellIcons": spells.icons.len(),
         "channelSpells": spells.channels.len(),
         "spellClasses": spell_classes.class_spell_count(),
@@ -101,7 +103,8 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     });
     fs::write(out_dir.join("manifest.json"), manifest.to_string())?;
     println!(
-        "{} spells, {} channel spells, {} class spells ({} crowd control), {} keys, {} boss portraits, {} maps, {} items, {} enchants and {} spec talent layouts written to {}",
+        "Retail {}: {} spells, {} channel spells, {} class spells ({} crowd control), {} keys, {} boss portraits, {} maps, {} items, {} enchants and {} spec talent layouts written to {}",
+        build,
         spells.icons.len(),
         spells.channels.len(),
         spell_classes.class_spell_count(),

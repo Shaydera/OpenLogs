@@ -38,12 +38,13 @@ pub use curated::{
 };
 pub use download::{
     DownloadError, FOREVER_PRODUCT, ForeverTables, GearTables, HotfixCrawl, HotfixError,
-    RetailTables, SpellTables, WAGO_AREA_TABLE_URL, WAGO_DUNGEON_ENCOUNTER_URL, WAGO_HOTFIXES_URL,
-    WAGO_JOURNAL_ENCOUNTER_CREATURE_URL, WAGO_JOURNAL_ENCOUNTER_URL, WAGO_LATEST_BUILDS_URL,
-    WAGO_MANIFEST_URL, WAGO_MAP_CHALLENGE_MODE_URL, WAGO_MAP_URL, WAGO_SPELL_CLASS_OPTIONS_URL,
-    WAGO_SPELL_EFFECT_URL, WAGO_SPELL_MISC_URL, WAGO_UI_MAP_ASSIGNMENT_URL,
-    WAGO_UI_MAP_GROUP_MEMBER_URL, download_dungeons, download_forever_tables, download_map_art,
-    download_retail_tables, download_spell_classes, merge_forever_item_hotfixes,
+    RETAIL_PRODUCT, RetailTables, SpellTables, WAGO_AREA_TABLE_URL, WAGO_DUNGEON_ENCOUNTER_URL,
+    WAGO_HOTFIXES_URL, WAGO_JOURNAL_ENCOUNTER_CREATURE_URL, WAGO_JOURNAL_ENCOUNTER_URL,
+    WAGO_LATEST_BUILDS_URL, WAGO_MANIFEST_URL, WAGO_MAP_CHALLENGE_MODE_URL, WAGO_MAP_URL,
+    WAGO_SPELL_CLASS_OPTIONS_URL, WAGO_SPELL_EFFECT_URL, WAGO_SPELL_MISC_URL,
+    WAGO_UI_MAP_ASSIGNMENT_URL, WAGO_UI_MAP_GROUP_MEMBER_URL, download_dungeons,
+    download_forever_tables, download_map_art, download_retail_tables, download_spell_classes,
+    latest_build, merge_forever_item_hotfixes,
 };
 pub use dungeons::{Dungeon, DungeonBoss, DungeonTable, DungeonTableError, KeyTimer};
 pub use enchants::{EnchantRow, EnchantTable, EnchantTableError};

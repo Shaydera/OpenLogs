@@ -33,6 +33,7 @@ pub const WAGO_AREA_TABLE_URL: &str = "https://wago.tools/db2/AreaTable/csv";
 pub const WAGO_MAP_URL: &str = "https://wago.tools/db2/Map/csv";
 /// The newest build of each product, as `{ "<product>": { "version": "…" }, … }`.
 pub const WAGO_LATEST_BUILDS_URL: &str = "https://wago.tools/api/builds/latest";
+pub const RETAIL_PRODUCT: &str = "wow";
 pub const FOREVER_PRODUCT: &str = "wowf";
 pub const WAGO_HOTFIXES_URL: &str = "https://wago.tools/hotfixes";
 // A search the site stopped filtering would list every hotfix (about 300k pages), which fails at
@@ -134,30 +135,37 @@ pub struct ForeverTables {
     pub gear: GearTables,
 }
 
-/// Builds the class and crowd-control spell table from the wago.tools exports.
-pub fn download_spell_classes<F: Fetch>(fetch: &F) -> Result<SpellClasses, DownloadError> {
-    spell_classes(fetch, None)
+/// Builds the class and crowd-control spell table of `build` from the wago.tools exports.
+pub fn download_spell_classes<F: Fetch>(
+    fetch: &F,
+    build: &str,
+) -> Result<SpellClasses, DownloadError> {
+    spell_classes(fetch, build)
 }
 
-/// Builds the retail tables that read the `SpellMisc` and `ManifestInterfaceData` exports,
-/// downloading each of the two once.
-pub fn download_retail_tables<F: Fetch>(fetch: &F) -> Result<RetailTables, DownloadError> {
-    let manifest = fetch.get(WAGO_MANIFEST_URL)?;
-    let spell_misc = fetch.get(WAGO_SPELL_MISC_URL)?;
+/// Builds the retail tables of `build` that read the `SpellMisc` and `ManifestInterfaceData`
+/// exports, downloading each of the two once.
+pub fn download_retail_tables<F: Fetch>(
+    fetch: &F,
+    build: &str,
+) -> Result<RetailTables, DownloadError> {
+    let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, build))?;
+    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, build))?;
     Ok(RetailTables {
         spells: spell_tables(&spell_misc, &manifest)?,
-        gear: gear_tables(fetch, None, &manifest)?,
-        talent_layouts: retail_talent_layouts(fetch, &spell_misc, &manifest)?,
-        boss_portraits: boss_portraits(fetch, &manifest)?,
+        gear: gear_tables(fetch, build, &manifest)?,
+        talent_layouts: retail_talent_layouts(fetch, build, &spell_misc, &manifest)?,
+        boss_portraits: boss_portraits(fetch, build, &manifest)?,
     })
 }
 
 fn retail_talent_layouts<F: Fetch>(
     fetch: &F,
+    build: &str,
     spell_misc: &[u8],
     manifest: &[u8],
 ) -> Result<TalentLayouts, DownloadError> {
-    let table = |name: &str| db2_table(fetch, name, None);
+    let table = |name: &str| db2_table(fetch, name, build);
     let layouts = TalentLayouts::retail_from_csv(&RetailTraitCsvs {
         trait_node: &table("TraitNode")?,
         node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
@@ -183,19 +191,21 @@ fn retail_talent_layouts<F: Fetch>(
     Ok(layouts)
 }
 
-/// Builds the spell tables of the newest Forever build.
-pub fn download_forever_tables<F: Fetch>(fetch: &F) -> Result<ForeverTables, DownloadError> {
-    let build = latest_build(fetch, FOREVER_PRODUCT)?;
-    let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, Some(&build)))?;
-    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, Some(&build)))?;
-    let (talent_trees, talent_layouts) = talent_tables(fetch, &build, &spell_misc, &manifest)?;
+/// Builds the spell tables of the Forever `build`.
+pub fn download_forever_tables<F: Fetch>(
+    fetch: &F,
+    build: &str,
+) -> Result<ForeverTables, DownloadError> {
+    let manifest = fetch.get(&table_url(WAGO_MANIFEST_URL, build))?;
+    let spell_misc = fetch.get(&table_url(WAGO_SPELL_MISC_URL, build))?;
+    let (talent_trees, talent_layouts) = talent_tables(fetch, build, &spell_misc, &manifest)?;
     Ok(ForeverTables {
         spells: spell_tables(&spell_misc, &manifest)?,
-        classes: spell_classes(fetch, Some(&build))?,
+        classes: spell_classes(fetch, build)?,
         talent_trees,
         talent_layouts,
-        gear: gear_tables(fetch, Some(&build), &manifest)?,
-        build,
+        gear: gear_tables(fetch, build, &manifest)?,
+        build: build.to_string(),
     })
 }
 
@@ -288,7 +298,7 @@ fn hotfix_page<F: Fetch>(
 
 fn gear_tables<F: Fetch>(
     fetch: &F,
-    build: Option<&str>,
+    build: &str,
     manifest: &[u8],
 ) -> Result<GearTables, DownloadError> {
     let table = |name: &str| db2_table(fetch, name, build);
@@ -310,7 +320,7 @@ fn talent_tables<F: Fetch>(
     spell_misc: &[u8],
     manifest: &[u8],
 ) -> Result<(TalentTrees, TalentLayouts), DownloadError> {
-    let table = |name: &str| db2_table(fetch, name, Some(build));
+    let table = |name: &str| db2_table(fetch, name, build);
     let csvs = TalentTreeCsvs {
         trait_node: &table("TraitNode")?,
         node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
@@ -331,7 +341,9 @@ fn talent_tables<F: Fetch>(
     ))
 }
 
-fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String, DownloadError> {
+/// The newest build of `product` that wago.tools lists: [`RETAIL_PRODUCT`] or
+/// [`FOREVER_PRODUCT`].
+pub fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String, DownloadError> {
     let builds: serde_json::Value = serde_json::from_slice(&fetch.get(WAGO_LATEST_BUILDS_URL)?)?;
     builds[product]["version"]
         .as_str()
@@ -339,19 +351,17 @@ fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String, Do
         .ok_or(DownloadError::NoBuild(product))
 }
 
-fn db2_table<F: Fetch>(fetch: &F, name: &str, build: Option<&str>) -> Result<Vec<u8>, FetchError> {
+fn db2_table<F: Fetch>(fetch: &F, name: &str, build: &str) -> Result<Vec<u8>, FetchError> {
     fetch.get(&table_url(
         &format!("https://wago.tools/db2/{name}/csv"),
         build,
     ))
 }
 
-/// A table of `build`, or of the newest retail build without one.
-fn table_url(base: &str, build: Option<&str>) -> String {
-    match build {
-        Some(build) => format!("{base}?build={build}"),
-        None => base.to_string(),
-    }
+// Always with a build: without one wago.tools serves its newest build of any product, often a
+// PTR that lacks tables the live game has.
+fn table_url(base: &str, build: &str) -> String {
+    format!("{base}?build={build}")
 }
 
 fn spell_tables(spell_misc: &[u8], manifest: &[u8]) -> Result<SpellTables, DownloadError> {
@@ -361,25 +371,26 @@ fn spell_tables(spell_misc: &[u8], manifest: &[u8]) -> Result<SpellTables, Downl
     })
 }
 
-fn spell_classes<F: Fetch>(fetch: &F, build: Option<&str>) -> Result<SpellClasses, DownloadError> {
+fn spell_classes<F: Fetch>(fetch: &F, build: &str) -> Result<SpellClasses, DownloadError> {
     let spell_class_options = fetch.get(&table_url(WAGO_SPELL_CLASS_OPTIONS_URL, build))?;
     let spell_effect = fetch.get(&table_url(WAGO_SPELL_EFFECT_URL, build))?;
     Ok(SpellClasses::from_csv(&spell_class_options, &spell_effect)?)
 }
 
-/// Builds the Mythic+ dungeon table from the wago.tools exports.
-pub fn download_dungeons<F: Fetch>(fetch: &F) -> Result<DungeonTable, DownloadError> {
-    let keys = fetch.get(WAGO_MAP_CHALLENGE_MODE_URL)?;
-    let encounters = fetch.get(WAGO_DUNGEON_ENCOUNTER_URL)?;
+/// Builds the Mythic+ dungeon table of `build` from the wago.tools exports.
+pub fn download_dungeons<F: Fetch>(fetch: &F, build: &str) -> Result<DungeonTable, DownloadError> {
+    let keys = fetch.get(&table_url(WAGO_MAP_CHALLENGE_MODE_URL, build))?;
+    let encounters = fetch.get(&table_url(WAGO_DUNGEON_ENCOUNTER_URL, build))?;
     Ok(DungeonTable::from_csv(&keys, &encounters)?)
 }
 
 fn boss_portraits<F: Fetch>(
     fetch: &F,
+    build: &str,
     manifest: &[u8],
 ) -> Result<BossPortraitTable, DownloadError> {
-    let encounters = fetch.get(WAGO_JOURNAL_ENCOUNTER_URL)?;
-    let creatures = fetch.get(WAGO_JOURNAL_ENCOUNTER_CREATURE_URL)?;
+    let encounters = fetch.get(&table_url(WAGO_JOURNAL_ENCOUNTER_URL, build))?;
+    let creatures = fetch.get(&table_url(WAGO_JOURNAL_ENCOUNTER_CREATURE_URL, build))?;
     Ok(BossPortraitTable::from_csv(
         &encounters,
         &creatures,
@@ -387,13 +398,13 @@ fn boss_portraits<F: Fetch>(
     )?)
 }
 
-/// Builds the replay's map art index from the wago.tools exports.
-pub fn download_map_art<F: Fetch>(fetch: &F) -> Result<MapArtTable, DownloadError> {
-    let assignments = fetch.get(WAGO_UI_MAP_ASSIGNMENT_URL)?;
-    let group_members = fetch.get(WAGO_UI_MAP_GROUP_MEMBER_URL)?;
-    let areas = fetch.get(WAGO_AREA_TABLE_URL)?;
-    let maps = fetch.get(WAGO_MAP_URL)?;
-    let encounters = fetch.get(WAGO_JOURNAL_ENCOUNTER_URL)?;
+/// Builds the replay's map art index of `build` from the wago.tools exports.
+pub fn download_map_art<F: Fetch>(fetch: &F, build: &str) -> Result<MapArtTable, DownloadError> {
+    let assignments = fetch.get(&table_url(WAGO_UI_MAP_ASSIGNMENT_URL, build))?;
+    let group_members = fetch.get(&table_url(WAGO_UI_MAP_GROUP_MEMBER_URL, build))?;
+    let areas = fetch.get(&table_url(WAGO_AREA_TABLE_URL, build))?;
+    let maps = fetch.get(&table_url(WAGO_MAP_URL, build))?;
+    let encounters = fetch.get(&table_url(WAGO_JOURNAL_ENCOUNTER_URL, build))?;
     Ok(MapArtTable::from_csv(
         &assignments,
         &group_members,
