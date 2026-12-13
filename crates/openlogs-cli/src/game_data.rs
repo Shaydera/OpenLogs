@@ -4,14 +4,17 @@ use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use openlogs_gamedata::{
-    ForeverTables, HotfixCrawl, HttpFetch, RetailTables, download_dungeons,
+    ForeverTables, HotfixCrawl, HttpFetch, RetailTables, Retry, Retrying, download_dungeons,
     download_forever_tables, download_map_art, download_retail_tables, download_spell_classes,
     merge_forever_item_hotfixes,
 };
 
 /// Downloads the game data from wago.tools into the files the app loads from `game-data/`.
 pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Error>> {
-    let fetch = HttpFetch::for_bulk_data();
+    let fetch = Retrying {
+        inner: HttpFetch::for_bulk_data(),
+        retry: Retry::DOWNLOADS,
+    };
     let RetailTables {
         spells,
         gear,
@@ -25,7 +28,7 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     let item_hotfixes = if skip_item_hotfixes {
         0
     } else {
-        merge_item_hotfixes(&mut forever)
+        merge_item_hotfixes(&mut forever)?
     };
     let fetched_unix_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
 
@@ -127,10 +130,11 @@ pub fn export(out_dir: &Path, skip_item_hotfixes: bool) -> Result<(), Box<dyn Er
     Ok(())
 }
 
-fn merge_item_hotfixes(forever: &mut ForeverTables) -> usize {
+fn merge_item_hotfixes(forever: &mut ForeverTables) -> Result<usize, String> {
     let pages = HttpFetch::for_web_pages();
-    merge_forever_item_hotfixes(&pages, forever, &HotfixCrawl::from_now()).unwrap_or_else(|err| {
-        eprintln!("warning: Forever item names come from the ItemSparse export only: {err}");
-        0
+    merge_forever_item_hotfixes(&pages, forever, &HotfixCrawl::from_now()).map_err(|err| {
+        format!(
+            "Forever item hotfixes could not be read: {err}; export again, or pass --skip-item-hotfixes to name the items from the ItemSparse export only"
+        )
     })
 }

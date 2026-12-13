@@ -2,8 +2,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use openlogs_gamedata::{
-    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, WAGO_HOTFIXES_URL,
-    WAGO_LATEST_BUILDS_URL, download_forever_tables, merge_forever_item_hotfixes,
+    DownloadError, Fetch, FetchError, HotfixCrawl, HotfixError, HotfixPageError, Retry,
+    WAGO_HOTFIXES_URL, WAGO_LATEST_BUILDS_URL, download_forever_tables,
+    merge_forever_item_hotfixes,
 };
 
 const SPELL_MISC: &str =
@@ -58,14 +59,24 @@ impl FakeWago {
         let mut failing = self.failing_hotfix_requests.lock().unwrap();
         if *failing > 0 {
             *failing -= 1;
-            return Err(FetchError::Transport("connection reset".to_string()));
+            return Err(FetchError::Transport {
+                url: url.to_string(),
+                message: "connection reset".to_string(),
+            });
         }
         let page = url
             .strip_prefix(&format!("{WAGO_HOTFIXES_URL}{HOTFIX_SEARCH}"))
             .and_then(|page| page.parse::<usize>().ok())
             .and_then(|page| self.hotfix_pages.get(page - 1))
-            .ok_or(FetchError::Status(404))?;
+            .ok_or_else(|| not_found(url))?;
         Ok(page.as_bytes().to_vec())
+    }
+}
+
+fn not_found(url: &str) -> FetchError {
+    FetchError::Status {
+        url: url.to_string(),
+        code: 404,
     }
 }
 
@@ -92,7 +103,10 @@ fn hotfix_page(last_page: u32, rows: &[(u32, u32, &str)]) -> String {
 fn crawl_until(deadline: Instant) -> HotfixCrawl {
     HotfixCrawl {
         deadline,
-        retry_wait: Duration::ZERO,
+        retry: Retry {
+            attempts: 3,
+            first_wait: Duration::ZERO,
+        },
     }
 }
 
@@ -130,7 +144,7 @@ impl Fetch for FakeWago {
             Some("ItemModifiedAppearance") => ITEM_MODIFIED_APPEARANCE,
             Some("ItemAppearance") => ITEM_APPEARANCE,
             Some("SpellItemEnchantment") => SPELL_ITEM_ENCHANTMENT,
-            _ => return Err(FetchError::Status(404)),
+            _ => return Err(not_found(url)),
         };
         Ok(body.as_bytes().to_vec())
     }
@@ -229,7 +243,7 @@ fn a_failing_hotfix_crawl_keeps_the_csv_item_names() {
             err,
             HotfixError::Page {
                 page: 1,
-                error: HotfixPageError::Fetch(FetchError::Transport(_))
+                error: HotfixPageError::Fetch(FetchError::Transport { .. })
             }
         ),
         "got {err}"

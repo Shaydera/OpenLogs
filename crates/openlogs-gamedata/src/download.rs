@@ -1,4 +1,3 @@
-use std::thread;
 use std::time::{Duration, Instant};
 
 use thiserror::Error;
@@ -7,7 +6,7 @@ use crate::boss_portraits::{BossPortraitError, BossPortraitTable};
 use crate::channel_spells::{ChannelSpellError, ChannelSpells};
 use crate::dungeons::{DungeonTable, DungeonTableError};
 use crate::enchants::{EnchantTable, EnchantTableError};
-use crate::fetch::{Fetch, FetchError};
+use crate::fetch::{Fetch, FetchError, Retry};
 use crate::hotfixes::{HotfixPage, HotfixPageError, HotfixRow, read_hotfix_page};
 use crate::items::{ItemCsvs, ItemTable, ItemTableError};
 use crate::map_art::{MapArtError, MapArtTable};
@@ -37,10 +36,8 @@ pub const WAGO_HOTFIXES_URL: &str = "https://wago.tools/hotfixes";
 // A search the site stopped filtering would list every hotfix (about 300k pages), which fails at
 // once instead of crawling until the deadline; today's item search lists about 730.
 const MAX_HOTFIX_PAGES: u32 = 1500;
-const HOTFIX_PAGE_ATTEMPTS: u32 = 3;
-// Leaves the rest of the release's one-hour game-data job time to finish.
-const HOTFIX_CRAWL_TIME: Duration = Duration::from_secs(30 * 60);
-const HOTFIX_RETRY_WAIT: Duration = Duration::from_secs(2);
+// Leaves the rest of the release's 90-minute game-data job time to finish.
+const HOTFIX_CRAWL_TIME: Duration = Duration::from_secs(45 * 60);
 
 #[derive(Debug, Error)]
 pub enum DownloadError {
@@ -87,18 +84,18 @@ pub enum HotfixError {
     NoItems,
 }
 
-/// When the item hotfix crawl gives up, and how long it waits before asking a failed page again.
+/// When the item hotfix crawl gives up, and how it asks a failed page again.
 pub struct HotfixCrawl {
     pub deadline: Instant,
-    pub retry_wait: Duration,
+    pub retry: Retry,
 }
 
 impl HotfixCrawl {
-    /// The bounds of an export: 30 minutes from now, 2 s before each retry.
+    /// The bounds of an export: 45 minutes from now, each page tried like any download.
     pub fn from_now() -> Self {
         Self {
             deadline: Instant::now() + HOTFIX_CRAWL_TIME,
-            retry_wait: HOTFIX_RETRY_WAIT,
+            retry: Retry::DOWNLOADS,
         }
     }
 }
@@ -249,24 +246,16 @@ fn hotfix_page<F: Fetch>(
     page: u32,
     crawl: &HotfixCrawl,
 ) -> Result<HotfixPage, HotfixError> {
-    let mut attempt = 1;
-    loop {
-        if Instant::now() >= crawl.deadline {
-            return Err(HotfixError::OutOfTime(page));
-        }
-        let read = fetch
-            .get(url)
-            .map_err(HotfixPageError::Fetch)
-            .and_then(|html| read_hotfix_page(&html));
-        match read {
-            Ok(read) => return Ok(read),
-            Err(_) if attempt < HOTFIX_PAGE_ATTEMPTS => {
-                attempt += 1;
-                thread::sleep(crawl.retry_wait);
-            }
-            Err(error) => return Err(HotfixError::Page { page, error }),
-        }
-    }
+    crawl.retry.run(
+        || (Instant::now() >= crawl.deadline).then_some(HotfixError::OutOfTime(page)),
+        || {
+            fetch
+                .get(url)
+                .map_err(HotfixPageError::Fetch)
+                .and_then(|html| read_hotfix_page(&html))
+                .map_err(|error| HotfixError::Page { page, error })
+        },
+    )
 }
 
 fn gear_tables<F: Fetch>(

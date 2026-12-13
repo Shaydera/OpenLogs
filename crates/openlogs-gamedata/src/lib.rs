@@ -47,7 +47,7 @@ pub use download::{
 };
 pub use dungeons::{Dungeon, DungeonBoss, DungeonTable, DungeonTableError, KeyTimer};
 pub use enchants::{EnchantRow, EnchantTable, EnchantTableError};
-pub use fetch::{Fetch, FetchError};
+pub use fetch::{Fetch, FetchError, Retry, Retrying};
 pub use hotfixes::{HotfixPage, HotfixPageError, HotfixRow, read_hotfix_page};
 #[cfg(feature = "http")]
 pub use http_fetch::HttpFetch;

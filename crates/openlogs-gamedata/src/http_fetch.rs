@@ -41,9 +41,19 @@ impl Fetch for HttpFetch {
                 .with_config()
                 .limit(MAX_BODY_BYTES)
                 .read_to_vec()
-                .map_err(|err| FetchError::Transport(err.to_string())),
-            Err(ureq::Error::StatusCode(code)) => Err(FetchError::Status(code)),
-            Err(err) => Err(FetchError::Transport(err.to_string())),
+                .map_err(|err| transport_error(url, err)),
+            Err(ureq::Error::StatusCode(code)) => Err(FetchError::Status {
+                url: url.to_string(),
+                code,
+            }),
+            Err(err) => Err(transport_error(url, err)),
         }
+    }
+}
+
+fn transport_error(url: &str, err: ureq::Error) -> FetchError {
+    FetchError::Transport {
+        url: url.to_string(),
+        message: err.to_string(),
     }
 }
