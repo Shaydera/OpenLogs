@@ -60,6 +60,20 @@ export function pickerSections(options: FilterOption[], context: PickerContext, 
   }));
 }
 
+/** `players` as picker options, so a player menu sorts and searches them as the unit pickers do. */
+export function playerOptions(players: PlayerRef[]): FilterOption[] {
+  return players.map((player) => ({
+    value: { kind: 'unit', unit: { kind: 'player', actorId: player.actorId } },
+    name: player.name,
+    number: null,
+    npcId: null,
+    instances: [],
+    pets: [],
+    primarySpell: null,
+    variants: [],
+  }));
+}
+
 /** The picker button's text for a selection, also when the options no longer hold it. */
 export function selectionLabel(value: ScopeValue, options: FilterOption[], roster: Map<number, PlayerRef>): string {
   const direct = options.find((o) => sameValue(optionValue(o), value));

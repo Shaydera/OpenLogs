@@ -168,9 +168,12 @@ function focusOf({ perspective, own }: Filters): number | null {
   return perspective === 'friendly' && own.length === 1 && own[0].kind === 'player' ? own[0].actorId : null;
 }
 
-/** The player the shown pull is narrowed to; a set or the comparison has no focus. */
+/** A player can be focused in a single pull; a set or the comparison has no focus. */
+export const focusOffered = (s: Pick<State, 'view' | 'comparison'>): boolean => s.view.kind === 'fight' && s.comparison === null;
+
+/** The player the shown pull is narrowed to. */
 export function focusedPlayer(s: Pick<State, 'view' | 'comparison' | 'filters'>): number | null {
-  return s.view.kind === 'fight' && s.comparison === null ? focusOf(s.filters) : null;
+  return focusOffered(s) ? focusOf(s.filters) : null;
 }
 
 /** The focused player's own page shows: his overview on the Overview tab, his Damage Done or Healing page in the table view; no sub-page on top. */
@@ -1691,7 +1694,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
 
   async focusPlayer(player) {
     const state = get();
-    if (state.view.kind !== 'fight' || state.comparison !== null) return;
+    if (!focusOffered(state)) return;
     const filters = withFocus(state.filters, player);
     if (filters === state.filters && state.details.length === 0) return;
     set({
@@ -1744,7 +1747,7 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
 
   async openAbilityOf(player, spellId, tab) {
     const state = get();
-    if (state.view.kind !== 'fight' || state.comparison !== null) return;
+    if (!focusOffered(state)) return;
     // For the focused player Back walks back to where the link was; a newly focused one's Back shows his page of `tab`.
     const focused = focusedPlayer(state) === player;
     set({
