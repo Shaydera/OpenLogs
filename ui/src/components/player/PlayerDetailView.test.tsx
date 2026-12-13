@@ -7,35 +7,14 @@ import { PlayerDetailView } from './PlayerDetailView';
 
 vi.mock('../../api/client', () => ({ api: {} }));
 
-const focusPlayer = vi.fn(async () => {});
 const openDeathRecap = vi.fn(async () => {});
-const setTab = vi.fn(async () => {});
 
 beforeEach(() => {
-  useApp.setState({ ...initialState(), attribution: 'reattributed', focusPlayer, openDeathRecap, setTab });
-  setTab.mockClear();
-  focusPlayer.mockClear();
+  useApp.setState({ ...initialState(), attribution: 'reattributed', openDeathRecap });
   openDeathRecap.mockClear();
 });
 
 describe('PlayerDetailView', () => {
-  it('marks the shown metric and switches the player view', async () => {
-    render(<PlayerDetailView detail={playerDetailFixture} />);
-    const group = screen.getByRole('group', { name: 'Player view' });
-    expect(within(group).getByRole('button', { name: 'Damage Done' })).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(within(group).getByRole('button', { name: 'Overview' }));
-    expect(setTab).toHaveBeenCalledWith('overview');
-  });
-
-  it('switches to another player and back to all players', async () => {
-    render(<PlayerDetailView detail={playerDetailFixture} />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Faelan' })).toBeInTheDocument();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Player' }), 'Wendel');
-    expect(focusPlayer).toHaveBeenCalledWith(3);
-    await userEvent.click(screen.getByRole('button', { name: '← All players' }));
-    expect(focusPlayer).toHaveBeenLastCalledWith(null);
-  });
-
   it('drops the abilities block for one selected ability and links the page filter to its ability page', async () => {
     const clearPageFilter = vi.fn(async () => {});
     const openAbility = vi.fn(async () => {});

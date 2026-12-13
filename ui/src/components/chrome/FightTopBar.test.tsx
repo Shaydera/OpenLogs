@@ -39,7 +39,7 @@ describe('fight top bar', () => {
       report: { tab: 'ability', data: abilityDetailFixture },
     });
     render(<FightTopBar row={KILL} />);
-    expect(screen.getByText('Arcane Barrage')).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Faelan · Arcane Barrage')).toHaveAttribute('aria-current', 'page');
     await userEvent.click(screen.getByRole('button', { name: 'Blightscale Rawling' }));
     expect(showDetailAt).toHaveBeenCalledWith(0);
     await userEvent.click(screen.getByRole('button', { name: 'OpenLogs – all pulls' }));

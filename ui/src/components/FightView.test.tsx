@@ -1,14 +1,14 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api/client';
-import type { LogView } from '../api/types';
+import type { LogView, PlayerDetail, PlayerOverview } from '../api/types';
 import { initialState, useApp } from '../store';
 import { compareLogFixture, comparisonFixture } from '../test/compareFixture';
 import { overviewFixture } from '../test/overviewFixture';
 import { replayFixture } from '../test/replayFixture';
 import { runLogFixture } from '../test/runFixture';
-import { breakdownFixture, damageReportFixture, resourcesReportFixture } from '../test/reportFixtures';
+import { breakdownFixture, damageReportFixture, playerDetailFixture, resourcesReportFixture } from '../test/reportFixtures';
 import { FightView } from './FightView';
 
 vi.mock('../api/client', () => ({
@@ -136,6 +136,52 @@ describe('FightView', () => {
     expect(screen.getByRole('region', { name: 'Key figures' })).toBeInTheDocument();
     expect(within(tabRow).queryByRole('heading')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: "Ula'tek" })).toBeInTheDocument();
+  });
+
+  it("shows the focused player's overview on the Overview tab, also for a range", () => {
+    const faelan: PlayerOverview = {
+      ...playerDetailFixture,
+      setup: { kind: 'missing' },
+      damage: { total: 0, rows: [] },
+      healing: { total: 0, rows: [] },
+      taken: { total: 0, rows: [] },
+      deaths: [],
+      interrupts: [],
+      dispels: [],
+    };
+    useApp.setState({
+      overview: overviewFixture,
+      tab: 'overview',
+      filters: { ...initialState().filters, own: [{ kind: 'player', actorId: 4 }] },
+      range: { startMs: 0, endMs: 60_000 },
+      report: { tab: 'playerOverview', data: faelan },
+    });
+    render(<FightView />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Faelan' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Setup' })).toBeNull();
+  });
+
+  it('a crashed player view shows again once another player is focused', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const focusOn = (actorId: number) => ({ ...initialState().filters, own: [{ kind: 'player' as const, actorId }] });
+    useApp.setState({ overview: overviewFixture, tab: 'damage', filters: focusOn(4), report: { tab: 'player', data: {} as PlayerDetail } });
+    render(<FightView />);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    act(() => useApp.setState({ filters: focusOn(2), report: { tab: 'player', data: playerDetailFixture } }));
+    expect(screen.getByRole('heading', { level: 1, name: playerDetailFixture.player.name })).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+
+  it('leaves a crashed player view by showing every player again', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const focusPlayer = vi.fn(async () => {});
+    const filters = { ...initialState().filters, own: [{ kind: 'player' as const, actorId: 4 }] };
+    useApp.setState({ overview: overviewFixture, tab: 'damage', filters, report: { tab: 'player', data: {} as PlayerDetail }, focusPlayer });
+    render(<FightView />);
+    await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: '← Back' }));
+    expect(focusPlayer).toHaveBeenCalledWith(null);
+    quiet.mockRestore();
   });
 
   it('offers a way back when a detail page fails', async () => {

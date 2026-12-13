@@ -3,7 +3,7 @@ import type { LogView, PullSet, QuickOverview } from '../api/types';
 import { useFocusRequest } from '../hooks/useFocusRequest';
 import { t } from '../i18n/i18n';
 import { rangeKey } from '../pulls/groupPulls';
-import { replaySplitShown, useApp } from '../store';
+import { focusedPlayer, playerViewShown, replaySplitShown, useApp } from '../store';
 import { AbilityDetailView } from './ability/AbilityDetailView';
 import { AurasTab } from './auras/AurasTab';
 import { CastsTab } from './casts/CastsTab';
@@ -54,10 +54,13 @@ export function FightView() {
   const rangeKpis = useApp((s) => s.rangeKpis);
   const details = useApp((s) => s.details);
   const closeDetail = useApp((s) => s.closeDetail);
+  const focusPlayer = useApp((s) => s.focusPlayer);
   const comparing = useApp((s) => s.comparison !== null);
   const breakdown = useApp((s) => s.breakdown);
   const scope = useApp((s) => s.scope);
   const splitOn = useApp(replaySplitShown);
+  const playerShown = useApp(playerViewShown);
+  const focused = useApp(focusedPlayer);
   const rangeOpen = useApp((s) => s.replay.rangeOpen);
   const setReplayRangeOpen = useApp((s) => s.setReplayRangeOpen);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -76,10 +79,10 @@ export function FightView() {
       </div>
     );
 
-  const onOverview = tab === 'overview';
+  const pullOverview = tab === 'overview' && !playerShown;
   const onReplay = tab === 'replay';
   const tiles =
-    details.length > 0 || onReplay
+    details.length > 0 || onReplay || playerShown
       ? null
       : headerTiles({ tab, playerCount: row.playerCount, setRows: null, overview, range, report, reportLoading, reportFailed, rangeKpis, breakdown, scope });
 
@@ -87,7 +90,7 @@ export function FightView() {
     <p className="muted">{t('fight.loadFailed')}</p>
   ) : loading || !overview ? (
     <p className="muted">{t('fight.loading')}</p>
-  ) : onOverview ? (
+  ) : pullOverview ? (
     <>
       {/* The timeline is the Overview's brush and always shows the whole pull. */}
       <Timeline overview={overview} run={row.run !== null} />
@@ -98,7 +101,7 @@ export function FightView() {
     <>
       {/* Detail pages have no range panel. */}
       {details.length === 0 && !onReplay && <RangePanel overview={overview} rangeKey={rangeKey(row)} run={row.run !== null} />}
-      <ErrorBoundary key={`${tab}-${details.length}`} onReset={() => void closeDetail()}>
+      <ErrorBoundary key={`${tab}-${details.length}-${focused}`} onReset={() => void (playerShown ? focusPlayer(null) : closeDetail())}>
         {onReplay ? (
           <ReplayTab
             rangePanel={
@@ -114,7 +117,7 @@ export function FightView() {
     </>
   );
   const alongside = splitOn && !onReplay && !failed && !loading && overview !== null;
-  const page = ['fight-page', onOverview && 'fight-page-overview', onReplay && 'fight-page-full', alongside && 'fight-page-wide'].filter(Boolean).join(' ');
+  const page = ['fight-page', pullOverview && 'fight-page-overview', onReplay && 'fight-page-full', alongside && 'fight-page-wide'].filter(Boolean).join(' ');
 
   return (
     <div className={onReplay ? 'fight-view fight-view-full' : 'fight-view'}>

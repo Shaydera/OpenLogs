@@ -48,9 +48,17 @@ describe('fight breadcrumb', () => {
       ["Ula'tek · Pull #3", 'overview'],
       ['Enemies', 'text'],
       ['Blightscale Rawling', 'detail'],
-      ['Arcane Barrage', 'current'],
+      ['Faelan · Arcane Barrage', 'current'],
     ]);
     expect(crumbs[3].action).toEqual({ kind: 'detail', depth: 0 });
+  });
+
+  it("names the ability page's player from the pull while the page loads", () => {
+    const ability = { kind: 'ability' as const, player: 4, spellId: 365350, pet: null };
+    expect(read(fightCrumbs({ ...base, tab: 'damage', details: [ability] })).slice(1)).toEqual([
+      ["Ula'tek · Pull #3", 'overview'],
+      ['Faelan · Arcane Surge', 'current'],
+    ]);
   });
 
   it('heads a Mythic+ run with its key and numbers its boss pulls within the run', () => {

@@ -22,7 +22,7 @@ import {
 } from './test/reportFixtures';
 import { eventsPageFixture, timelineFixture } from './test/viewFixtures';
 import { currentDataGame } from './currentGame';
-import { type FightTab, focusedPlayer, initialState, navOf, tabOffered, useApp } from './store';
+import { type FightTab, focusedPlayer, initialState, navOf, playerViewShown, tabOffered, useApp } from './store';
 
 const playerOverviewStub = { player: playerDetailFixture.player, roster: playerDetailFixture.roster } as PlayerOverview;
 
@@ -560,14 +560,23 @@ describe('player focus', () => {
     expect(api.deathsReport).toHaveBeenLastCalledWith(LOG.id, 1, WHOLE_PULL, OPEN);
   });
 
-  it('a focus on Damage Done loads the player page', async () => {
+  it('a focus on Damage Done loads the player page, and in the timeline the narrowed key figures instead', async () => {
     await openPull();
     await useApp.getState().setTab('damage');
-    vi.mocked(api.breakdownReport).mockClear();
+    vi.mocked(api.breakdownReport).mockRejectedValue('The breakdown could not be calculated');
     await useApp.getState().focusPlayer(FAELAN);
     expect(api.playerDetail).toHaveBeenLastCalledWith(LOG.id, 1, FAELAN, 'damage', WHOLE_PULL, { ...OPEN, source: [faelan] });
+    expect(useApp.getState()).toMatchObject({ report: { tab: 'player', data: playerDetailFixture }, reportError: null });
+
+    vi.mocked(api.breakdownReport).mockResolvedValue(breakdownFixture);
+    vi.mocked(api.playerDetail).mockClear();
+    await useApp.getState().setReportView('timeline');
+    expect(api.playerDetail).not.toHaveBeenCalled();
+    expect(useApp.getState()).toMatchObject({ report: { tab: 'damage' }, breakdown: breakdownFixture, timeline: timelineFixture });
+    expect(vi.mocked(api.breakdownReport).mock.calls.at(-1)![3]).toEqual({ ...OPEN, source: [faelan] });
+
+    await useApp.getState().setReportView('table');
     expect(useApp.getState().report).toEqual({ tab: 'player', data: playerDetailFixture });
-    expect(api.breakdownReport).not.toHaveBeenCalled();
 
     await useApp.getState().setTab('overview');
     expect(api.playerOverview).toHaveBeenLastCalledWith(LOG.id, 1, FAELAN, WHOLE_PULL);
@@ -581,6 +590,25 @@ describe('player focus', () => {
     await useApp.getState().select('source', enemy);
     await useApp.getState().focusPlayer(FAELAN);
     expect(useApp.getState().filters).toMatchObject({ perspective: 'friendly', own: [faelan], other: [enemy] });
+  });
+
+  it('shows the player view on the Overview and on the Damage Done and Healing tables, under no sub-page', () => {
+    const shown = (tab: FightTab, more: Partial<Parameters<typeof playerViewShown>[0]> = {}) =>
+      playerViewShown({
+        view: { kind: 'fight', fightIndex: 1 },
+        comparison: null,
+        filters: { ...initialState().filters, own: [faelan] },
+        tab,
+        details: [],
+        reportView: 'table',
+        ...more,
+      });
+    expect(shown('overview')).toBe(true);
+    expect(shown('overview', { reportView: 'timeline' })).toBe(true);
+    expect(shown('healing')).toBe(true);
+    expect(shown('damage', { reportView: 'timeline' })).toBe(false);
+    expect(shown('damage', { details: [{ kind: 'ability', player: FAELAN, spellId: 44425, pet: null }] })).toBe(false);
+    expect(shown('deaths')).toBe(false);
   });
 
   it('the focus is no focus for a pet or two units', () => {

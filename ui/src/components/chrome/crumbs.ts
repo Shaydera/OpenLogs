@@ -3,7 +3,7 @@ import { formatDuration } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { combatName, isCombatPull, moreEnemies, pullNumber, pullStatus, runBadge, runStatus } from '../../pulls/groupPulls';
 import type { FightTab, ReportData } from '../../store';
-import { spellName } from '../overview/players';
+import { playerIndex, spellName } from '../overview/players';
 import { setIdentity } from './fightMeta';
 import { tabLabel } from './fightTabs';
 
@@ -52,8 +52,13 @@ function resultLabel(row: FightRow): string {
   return t('crumb.result', { result, duration: formatDuration(row.durationMs) });
 }
 
-/** One level per detail page; an enemy sits under a plain "Enemies" level. */
+/** One level per detail page; an ability names its player, an enemy sits under a plain "Enemies" level. */
 function detailLevels(details: Detail[], overview: QuickOverview | null, report: ReportData | null): Level[] {
+  const roster = overview ? playerIndex(overview) : null;
+  const playerName = (id: number) => {
+    const loaded = report?.tab === 'ability' && report.data.player.actorId === id ? report.data.player.name : null;
+    return roster?.get(id)?.name ?? loaded ?? t('report.unknownPlayer');
+  };
   return details.flatMap((detail, depth): Level[] => {
     const action: CrumbAction = { kind: 'detail', depth };
     switch (detail.kind) {
@@ -61,8 +66,8 @@ function detailLevels(details: Detail[], overview: QuickOverview | null, report:
         // Melee (spell 0) has an empty spell name: it falls through to "Melee".
         const loaded = report?.tab === 'ability' && report.data.spellId === detail.spellId ? report.data.spellName || null : null;
         const fallback = detail.spellId === 0 ? t('overview.melee') : overview ? spellName(overview, detail.spellId) : t('overview.unknownSpell', { id: detail.spellId });
-        const label = loaded ?? (detail.spellName || fallback);
-        return [{ label, action }];
+        const ability = loaded ?? (detail.spellName || fallback);
+        return [{ label: t('crumb.ability', { player: playerName(detail.player), ability }), action }];
       }
       case 'target': {
         // The empty "Enemies" entry until the backend resolved it to an enemy.

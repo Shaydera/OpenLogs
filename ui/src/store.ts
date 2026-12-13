@@ -173,6 +173,13 @@ export function focusedPlayer(s: Pick<State, 'view' | 'comparison' | 'filters'>)
   return s.view.kind === 'fight' && s.comparison === null ? focusOf(s.filters) : null;
 }
 
+/** The focused player's own page shows: his overview on the Overview tab, his Damage Done or Healing page in the table view; no sub-page on top. */
+export function playerViewShown(s: Pick<State, 'view' | 'comparison' | 'filters' | 'tab' | 'details' | 'reportView'>): boolean {
+  if (focusedPlayer(s) === null || s.details.length > 0) return false;
+  if (s.tab === 'overview') return true;
+  return (s.tab === 'damage' || s.tab === 'healing') && effectiveView(s.tab, false, s.reportView) === 'table';
+}
+
 function seenFrom(filters: Filters, perspective: Side): Filters {
   return filters.perspective === perspective ? filters : { perspective, own: filters.other, other: filters.own, ability: [] };
 }
@@ -234,7 +241,6 @@ export interface TimeRange {
   startMs: number;
   endMs: number;
 }
-export type PlayerView = 'overview' | 'damage' | 'healing';
 
 export type ReportData =
   | { tab: 'damage'; data: DamageReport }
@@ -955,17 +961,17 @@ function setCacheOf(request: number): SetCache {
   return setCache;
 }
 
-type ReportInput = Pick<State, 'view' | 'comparison' | 'tab' | 'details' | 'auraKind' | 'filters' | 'scope' | 'grouping' | 'hideProcs'>;
+type ReportInput = Pick<State, 'view' | 'comparison' | 'tab' | 'details' | 'reportView' | 'auraKind' | 'filters' | 'scope' | 'grouping' | 'hideProcs'>;
 
 /** The core's fact family of a tab: Buffs & Debuffs follows its toggle. */
 const metricOf = (tab: FilterTab, auraKind: AuraKind) => (tab === 'buffs' ? auraKind : SIDES[tab].metric);
 
-/** The tab's report, the focused player's overview or page, or the detail page on top of the stack for Damage Done and Healing. */
+/** The tab's report, the focused player's overview or page where it shows, or the detail page on top of the stack for Damage Done and Healing. */
 async function fetchReport(logId: string, fight: number, input: ReportInput, filter: ReportFilter): Promise<ReportData> {
   const { tab, details, auraKind, filters, scope, grouping, hideProcs } = input;
   const top: Detail | undefined = details[details.length - 1];
   const metric: Metric = tab === 'healing' ? 'healing' : 'damage';
-  const focus = focusedPlayer(input);
+  const focus = playerViewShown(input) ? focusedPlayer(input) : null;
   if (tab === 'overview' && focus !== null) return { tab: 'playerOverview', data: await api.playerOverview(logId, fight, focus, filter) };
   if (tab === 'damage' || tab === 'healing') {
     const page = pageScope(filters, tab);
@@ -1165,8 +1171,7 @@ async function loadReport(get: () => State & Actions, set: SetState) {
     // Resources' header shows the Overview's figures; a failure only leaves it at "…".
     const rangeKpis =
       tab === 'resources' && range !== null ? api.quickOverview(log.id, view.fightIndex, filter).then((o) => o.kpis, () => null) : null;
-    const playerPage = focus !== null && (tab === 'damage' || tab === 'healing');
-    const metricTab = isMetricTab(tab) && details.length === 0 && !playerPage ? tab : null;
+    const metricTab = isMetricTab(tab) && details.length === 0 && !playerViewShown(get()) ? tab : null;
     const [tableResult, viewData] = await Promise.all([
       Promise.all([
         fetchReport(log.id, view.fightIndex, get(), filter),
@@ -1840,8 +1845,13 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
   async setReportView(reportView) {
     const { view, reportView: current } = get();
     if (current === reportView || (view.kind === 'set' && reportView !== 'table')) return;
+    const playerShown = playerViewShown(get());
     set({ reportView, focusRequest: null });
-    await loadView(get, set);
+    if (playerViewShown(get()) === playerShown) await loadView(get, set);
+    else {
+      set({ report: null, breakdown: null, reportError: null });
+      await loadReport(get, set);
+    }
   },
 
   setZoom(zoom) {
