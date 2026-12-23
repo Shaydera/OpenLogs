@@ -67,7 +67,7 @@ Requirements: Rust 1.95 or newer with the `wasm32-unknown-unknown` target, [`was
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.129
+cargo install wasm-bindgen-cli --version 0.2.130
 npm install
 npm --prefix ui install
 npm --prefix ui run gamedata   # download spell icons, dungeons and boss portraits
