@@ -28,7 +28,7 @@ const frameOf = (index: StageIndex): StageFrame => ({
   effects: [],
   selectedEffect: null,
   image: () => null,
-  mapArt: null,
+  mapImages: [],
 });
 
 function drawn(frame: StageFrame): { name: string; args: unknown[] }[] {
@@ -119,11 +119,25 @@ describe('the map image on the stage', () => {
     const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200)] }, table);
     const art = { naturalWidth: 1024, naturalHeight: 1024 } as HTMLImageElement;
     const gridOff: ReplayLayers = { ...initialState().replay.layers, grid: false };
-    const linesDrawn = (mapArt: HTMLImageElement | null, layers: ReplayLayers) => drawn({ ...frameOf(index), mapArt, layers }).filter(({ name }) => name === 'lineTo').length;
-    const scaleBarOnly = linesDrawn(art, gridOff);
+    const placedArt = { image: art, bounds: { minX: 0, maxX: 400, minY: 0, maxY: 400 } };
+    const linesDrawn = (mapImages: StageFrame['mapImages'], layers: ReplayLayers) => drawn({ ...frameOf(index), mapImages, layers }).filter(({ name }) => name === 'lineTo').length;
+    const scaleBarOnly = linesDrawn([placedArt], gridOff);
 
-    expect(linesDrawn(null, gridOff)).toBeGreaterThan(scaleBarOnly);
-    expect(linesDrawn(art, { ...gridOff, grid: true })).toBeGreaterThan(scaleBarOnly);
+    expect(linesDrawn([], gridOff)).toBeGreaterThan(scaleBarOnly);
+    expect(linesDrawn([placedArt], { ...gridOff, grid: true })).toBeGreaterThan(scaleBarOnly);
+  });
+});
+
+describe('a map of several images', () => {
+  it('is dimmed once, over all of them', () => {
+    const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200)] }, null);
+    const image = { naturalWidth: 512, naturalHeight: 512 } as HTMLImageElement;
+    const tile = (minX: number) => ({ image, bounds: { minX, maxX: minX + 500, minY: 0, maxY: 500 } });
+    const calls = drawn({ ...frameOf(index), mapImages: [tile(0), tile(-500)] }).map(({ name }) => name);
+
+    const veil = calls.indexOf('fillRect');
+    expect(calls.slice(0, veil).filter((name) => name === 'drawImage')).toHaveLength(2);
+    expect(calls.slice(veil).filter((name) => name === 'drawImage')).toEqual([]);
   });
 });
 

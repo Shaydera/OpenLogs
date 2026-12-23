@@ -1,4 +1,4 @@
-import type { EffectInstance, MapArtTable, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
+import type { EffectInstance, MapArtTable, RaidMapTable, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
 import { formatFixed, formatPercent, formatSpan, formatYards } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { type IconRef, bossIcon, classIcon, specIcon } from '../../icons';
@@ -86,7 +86,7 @@ function unitIcon(unit: ReplayUnit, encounterId: number): IconRef | null {
 }
 
 /** The bundle's per-unit lookups and its floor, built once so the stage does not scan the whole bundle every frame. */
-export function indexStage(data: ReplayData, mapArt: MapArtTable | null): StageIndex {
+export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMaps: RaidMapTable | null = null): StageIndex {
   const tracks = new Map(data.tracks.map((track) => [track.actor, track]));
   const health = new Map(data.health.map((track) => [track.actor, track]));
   const deaths = groupBy(data.deaths, (death) => death.actor);
@@ -114,7 +114,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null): StageI
     byActor: new Map(units.map((stage) => [stage.unit.actor, stage])),
     worldMarkers: data.worldMarkers,
     bounds: stageBounds(data),
-    stageMap: stageMap(data, mapArt),
+    stageMap: stageMap(data, mapArt, raidMaps),
   };
 }
 
@@ -234,26 +234,31 @@ export interface StageFrame {
   selectedEffect: EffectInstance | null;
   /** The loaded image of an icon ref, else `null`. */
   image: (icon: IconRef) => HTMLImageElement | null;
-  /** The loaded map image of the shown floor while the map layer is on, else `null`. */
-  mapArt: HTMLImageElement | null;
+  /** The loaded map images in view; empty while the map layer is off. */
+  mapImages: { image: HTMLImageElement; bounds: MapBoundsYd }[];
 }
+
+/** Map images are drawn this much larger on each side, or the smoothed edges between neighbours would show as a line. */
+const TILE_BLEED_PX = 0.5;
 
 const font = (weight: number, px: number, family: string) => `${weight} ${px}px ${family}`;
 
-/** The map image placed by its floor's bounds, under a veil in the plot colour so units and effects keep their contrast. */
-function drawMapArt(ctx: CanvasRenderingContext2D, { w, h, cam, colors, index }: StageFrame, image: HTMLImageElement): boolean {
-  const { bounds } = index.stageMap;
-  if (!bounds) return false;
-  const { origin, right, down } = mapArtOnScreen(cam, bounds, w, h);
-  ctx.save();
-  ctx.transform(right[0] / image.naturalWidth, right[1] / image.naturalWidth, down[0] / image.naturalHeight, down[1] / image.naturalHeight, origin[0], origin[1]);
-  ctx.drawImage(image, 0, 0);
-  ctx.restore();
+/** The map images placed by their bounds, under a veil in the plot colour so units and effects keep their contrast. */
+function drawMapArt(ctx: CanvasRenderingContext2D, { w, h, cam, colors, mapImages }: StageFrame) {
+  for (const { image, bounds } of mapImages) {
+    const { naturalWidth, naturalHeight } = image;
+    const { origin, right, down } = mapArtOnScreen(cam, bounds, w, h);
+    const bleedX = (TILE_BLEED_PX * naturalWidth) / Math.hypot(...right);
+    const bleedY = (TILE_BLEED_PX * naturalHeight) / Math.hypot(...down);
+    ctx.save();
+    ctx.transform(right[0] / naturalWidth, right[1] / naturalWidth, down[0] / naturalHeight, down[1] / naturalHeight, origin[0], origin[1]);
+    ctx.drawImage(image, -bleedX, -bleedY, naturalWidth + 2 * bleedX, naturalHeight + 2 * bleedY);
+    ctx.restore();
+  }
   ctx.save();
   ctx.fillStyle = colors.mapDim;
   ctx.fillRect(0, 0, w, h);
   ctx.restore();
-  return true;
 }
 
 function drawGrid(ctx: CanvasRenderingContext2D, { w, h, cam, colors }: StageFrame) {
@@ -609,11 +614,12 @@ function drawTooltip(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Pla
 }
 
 /**
- * One frame of the stage: map image (the grid without one, or when its layer is on) and scale bar, world markers, effect
+ * One frame of the stage: map images (the grid without one, or when its layer is on) and scale bar, world markers, effect
  * areas, units with their markers, effect rings, names, the hover tooltip.
  */
 export function drawStage(ctx: CanvasRenderingContext2D, frame: StageFrame) {
-  const artShown = frame.mapArt !== null && drawMapArt(ctx, frame, frame.mapArt);
+  const artShown = frame.mapImages.length > 0;
+  if (artShown) drawMapArt(ctx, frame);
   if (frame.layers.grid || !artShown) drawGrid(ctx, frame);
   drawScaleBar(ctx, frame);
   if (frame.layers.worldMarkers) drawWorldMarkers(ctx, frame);

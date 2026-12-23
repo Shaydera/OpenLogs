@@ -1,7 +1,7 @@
 import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MapArtEntry, MapArtTable, ReplayData, ReplayTrack } from '../../api/types';
+import type { MapArtEntry, MapArtTable, RaidMapTable, ReplayData, ReplayTrack } from '../../api/types';
 import { initialState, useApp } from '../../store';
 import { replayFixture } from '../../test/replayFixture';
 import { fitCamera, toScreen } from './camera';
@@ -11,10 +11,10 @@ import { STAGE_PAD_PX } from './stageDraw';
 
 vi.mock('../../api/client', () => ({ api: {} }));
 
-const tables = vi.hoisted(() => ({ mapArt: null as MapArtTable | null }));
+const tables = vi.hoisted(() => ({ mapArt: null as MapArtTable | null, raidMaps: null as RaidMapTable | null }));
 vi.mock('../../gameData', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../gameData')>()),
-  iconTables: () => ({ spells: null, portraits: null, mapArt: tables.mapArt }),
+  iconTables: () => ({ spells: null, portraits: null, mapArt: tables.mapArt, raidMaps: tables.raidMaps }),
   loadIconTables: () => {},
   subscribeIconTables: () => () => {},
 }));
@@ -50,6 +50,7 @@ beforeEach(() => {
   useApp.setState({ ...initialState(), tab: 'replay', replayData: replayFixture });
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, W, H));
   tables.mapArt = null;
+  tables.raidMaps = null;
   context.drawImage = drawImage;
   context.clearRect = clearRect;
 });
@@ -146,6 +147,49 @@ describe('ReplayStage', () => {
 
     await userEvent.pointer({ keys: '[MouseLeft]', target: stage(), coords: { clientX, clientY } });
     expect(useApp.getState().replay.selected).toBe(1);
+  });
+
+  describe('in a raid with minimap tiles', () => {
+    const RAID = 2981;
+    const tile = (file: number, minX: number) => ({ file, minX, maxX: minX + 100, minY: 0, maxY: 400 });
+    const inRaid = (instanceId: number): ReplayData => ({ ...pull([still(1, 100, 200, 0), still(2, 110, 210, 0)]), instanceId });
+
+    it('one missing tile does not hide the others', async () => {
+      tables.raidMaps = { build: 'tiles', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      const loads = (image: HTMLImageElement) => image.src.includes('/1.jpg');
+      vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
+      for (const side of ['naturalWidth', 'naturalHeight'] as const) {
+        vi.spyOn(HTMLImageElement.prototype, side, 'get').mockImplementation(function (this: HTMLImageElement) {
+          return loads(this) ? 512 : 0;
+        });
+      }
+      render(<ReplayStage data={inRaid(RAID)} highlight={null} />);
+
+      await vi.waitFor(() => expect(drawImage.mock.calls.some(([image]) => loads(image as HTMLImageElement))).toBe(true));
+      expect(screen.queryByText('Map not available')).toBeNull();
+    });
+
+    it('a missing tile raises no note while another is still loading', async () => {
+      tables.raidMaps = { build: 'slow', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockImplementation(function (this: HTMLImageElement) {
+        return this.src.includes('/1.jpg');
+      });
+      vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(0);
+      render(<ReplayStage data={inRaid(RAID)} highlight={null} />);
+      await nextFrameDrawn();
+      expect(screen.queryByText('Map not available')).toBeNull();
+    });
+
+    it('says so when no tile loads, but not in a dungeon', async () => {
+      tables.raidMaps = { build: 'broken', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      imagesSettle(0);
+      const { rerender } = render(<ReplayStage data={inRaid(230)} highlight={null} />);
+      await nextFrameDrawn();
+      expect(screen.queryByText('Map not available')).toBeNull();
+
+      rerender(<ReplayStage data={inRaid(RAID)} highlight={null} />);
+      expect(await screen.findByText('Map not available')).toBeInTheDocument();
+    });
   });
 
   it('hints at a missing map only when its image failed to load', async () => {
