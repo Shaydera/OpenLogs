@@ -28,7 +28,21 @@ pub const ARENA_FRAMES_DIR: &str = "arena_frames";
 /// Bundled boss effect lists, one file per encounter.
 const BUNDLED_BOSS_EFFECTS: &[&str] = &[include_str!("../data/boss_effects/3455.json")];
 /// Bundled arena frames, one file per encounter (`../data/arena_frames/<encounter>.json`).
-const BUNDLED_ARENA_FRAMES: &[&str] = &[include_str!("../data/arena_frames/3455.json")];
+const BUNDLED_ARENA_FRAMES: &[&str] = &[
+    include_str!("../data/arena_frames/3347.json"),
+    include_str!("../data/arena_frames/3348.json"),
+    include_str!("../data/arena_frames/3349.json"),
+    include_str!("../data/arena_frames/3455.json"),
+    include_str!("../data/arena_frames/3483.json"),
+    include_str!("../data/arena_frames/3484.json"),
+    include_str!("../data/arena_frames/3485.json"),
+    include_str!("../data/arena_frames/3486.json"),
+    include_str!("../data/arena_frames/3487.json"),
+    include_str!("../data/arena_frames/3488.json"),
+    include_str!("../data/arena_frames/3489.json"),
+    include_str!("../data/arena_frames/3490.json"),
+    include_str!("../data/arena_frames/3491.json"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct ProcSpell {
@@ -349,6 +363,7 @@ pub struct BossEffects {
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct ArenaFrame {
     pub encounter_id: u32,
+    /// 0 where the log gives units no map.
     pub ui_map_id: u32,
     /// Centre in log coordinates.
     pub x: f32,

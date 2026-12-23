@@ -398,12 +398,24 @@ fn boss_portraits<F: Fetch>(
     )?)
 }
 
+/// The `Map` export of `build`.
+pub fn download_map_table<F: Fetch>(fetch: &F, build: &str) -> Result<Vec<u8>, FetchError> {
+    fetch.get(&table_url(WAGO_MAP_URL, build))
+}
+
+/// A file of the game's `build` by its FileDataID.
+pub fn download_file<F: Fetch>(fetch: &F, file: u32, build: &str) -> Result<Vec<u8>, FetchError> {
+    fetch.get(&format!(
+        "https://wago.tools/api/casc/{file}?version={build}"
+    ))
+}
+
 /// Builds the replay's map art index of `build` from the wago.tools exports.
 pub fn download_map_art<F: Fetch>(fetch: &F, build: &str) -> Result<MapArtTable, DownloadError> {
     let assignments = fetch.get(&table_url(WAGO_UI_MAP_ASSIGNMENT_URL, build))?;
     let group_members = fetch.get(&table_url(WAGO_UI_MAP_GROUP_MEMBER_URL, build))?;
     let areas = fetch.get(&table_url(WAGO_AREA_TABLE_URL, build))?;
-    let maps = fetch.get(&table_url(WAGO_MAP_URL, build))?;
+    let maps = download_map_table(fetch, build)?;
     let encounters = fetch.get(&table_url(WAGO_JOURNAL_ENCOUNTER_URL, build))?;
     Ok(MapArtTable::from_csv(
         &assignments,

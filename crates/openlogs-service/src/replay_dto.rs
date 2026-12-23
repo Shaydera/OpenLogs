@@ -16,6 +16,7 @@ use crate::refs::{Refs, shown};
 #[serde(rename_all = "camelCase")]
 pub struct ReplayDto {
     pub encounter_id: u32,
+    pub instance_id: u32,
     pub advanced_logging: bool,
     pub duration_ms: u64,
     pub roster: Vec<PlayerRef>,
@@ -245,7 +246,12 @@ fn centi(value: f32) -> f32 {
     (value * 100.0).round() / 100.0
 }
 
-pub fn replay_dto(fight: &Fight, replay: &Replay, advanced_logging: bool) -> ReplayDto {
+pub fn replay_dto(
+    fight: &Fight,
+    replay: &Replay,
+    instance_id: u32,
+    advanced_logging: bool,
+) -> ReplayDto {
     let mut refs = Refs::default();
     for unit in replay.units.iter().filter(|u| u.kind == UnitKind::Player) {
         refs.player(unit.actor);
@@ -268,6 +274,7 @@ pub fn replay_dto(fight: &Fight, replay: &Replay, advanced_logging: bool) -> Rep
     let (roster, spells) = refs.finish(fight);
     ReplayDto {
         encounter_id: fight.encounter_id,
+        instance_id,
         advanced_logging,
         duration_ms: replay.duration_ms,
         roster,
@@ -586,11 +593,12 @@ mod tests {
             &ChannelSpells::default(),
             &SpellClasses::default(),
         );
-        let dto = replay_dto(&fight, &replay, true);
+        let dto = replay_dto(&fight, &replay, 2981, true);
         let json = serde_json::to_value(&dto).unwrap();
 
         assert_eq!(json["advancedLogging"], true);
         assert_eq!(json["encounterId"], 3492);
+        assert_eq!(json["instanceId"], 2981);
         assert_eq!(json["roster"][0]["name"], "Faelan");
         let unit_name = |actor: ActorId| {
             dto.units
@@ -681,7 +689,7 @@ mod tests {
             &ChannelSpells::default(),
             &spell_classes,
         );
-        let json = serde_json::to_value(replay_dto(&fight, &replay, false)).unwrap();
+        let json = serde_json::to_value(replay_dto(&fight, &replay, 0, false)).unwrap();
 
         assert_eq!(json["auras"][0]["category"], "crowdControl");
         assert_eq!(json["auras"][0]["sourcePlayer"], rogue);

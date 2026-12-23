@@ -69,3 +69,16 @@ impl<F: Fetch> Fetch for Retrying<F> {
         self.retry.run(|| None, || self.inner.get(url))
     }
 }
+
+/// A [`Fetch`] that waits before each request, for a site that turns quick ones away.
+pub struct Paced<F> {
+    pub inner: F,
+    pub gap: Duration,
+}
+
+impl<F: Fetch> Fetch for Paced<F> {
+    fn get(&self, url: &str) -> Result<Vec<u8>, FetchError> {
+        thread::sleep(self.gap);
+        self.inner.get(url)
+    }
+}

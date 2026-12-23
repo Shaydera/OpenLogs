@@ -71,6 +71,7 @@ cargo install wasm-bindgen-cli --version 0.2.130
 npm install
 npm --prefix ui install
 npm --prefix ui run gamedata   # download spell icons, dungeons and boss portraits
+npm --prefix ui run raidmaps   # optional, about 20 minutes: download the WoW Forever raid maps for the replay
 ```
 
 Website:
@@ -120,7 +121,7 @@ cargo run -p openlogs-cli -- dump-fights path/to/WoWCombatLog.txt
 
 ## Data sources
 
-Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. Each complete export also replaces the package on the `game-data` release, which a release ships when its own export fails. A package uploaded the same day (UTC) is used without exporting; to upload one, run `python .github/scripts/game-data-package.py upload ui/public/game-data` after the export. The website also ships the images, so it sends no requests to third parties; the desktop app loads them from the Wowhead CDN. Without a network connection the app still works; missing images show the initials of their name instead.
+Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. Each complete export also replaces the package on the `game-data` release, which a release ships when its own export fails. A package uploaded the same day (UTC) is used without exporting; to upload one, run `python .github/scripts/game-data-package.py upload ui/public/game-data` after the export. The WoW Forever raid maps in the replay are the game's minimap tiles; for boss rooms below the ground, the floor is drawn from the game's building model. They are exported by hand (`npm --prefix ui run raidmaps`) and uploaded with `python .github/scripts/game-data-package.py upload ui/public/raid-maps --package raid-maps`; every release ships the last upload and fails without one. The export keeps tiles that are already there, so delete `ui/public/raid-maps` first to refresh them after a game patch. The website also ships the images from the Wowhead CDN, so it sends no requests to third parties; the desktop app loads those from the CDN. Without a network connection the app still works; missing images show the initials of their name instead.
 
 World of Warcraft is a trademark of Blizzard Entertainment. OpenLogs is not affiliated with Blizzard or RPGLogs.
 

@@ -11,6 +11,7 @@ license = "AGPL-3.0-or-later"
 [workspace.dependencies]
 clap = { version = "4.5", features = ["derive"] }
 csv = "1.4"
+jpeg-encoder = "0.7"
 memchr = "2.7"
 memmap2 = "0.9"
 openlogs-analysis = { path = "crates/openlogs-analysis" }
@@ -21,5 +22,6 @@ openlogs-service = { path = "crates/openlogs-service" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
+texpresso = "2"
 thiserror = "2"
 ureq = "3"

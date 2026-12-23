@@ -1377,6 +1377,7 @@ export interface EffectInstance {
 
 export interface ReplayData {
   encounterId: number;
+  instanceId: number;
   advancedLogging: boolean;
   durationMs: number;
   roster: PlayerRef[];
@@ -1444,6 +1445,23 @@ export interface BossPin {
 export interface MapArtTable {
   maps: Record<string, MapArtEntry>;
   pins: Record<string, BossPin>;
+}
+
+/** A map image of a raid and the world it covers. */
+export interface RaidMapTile {
+  file: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface RaidMapTable {
+  build: string;
+  /** By instance ID. */
+  maps: Record<string, RaidMapTile[]>;
+  /** By encounter ID: the floor of a room below the ground, shown instead of the raid's tiles. */
+  rooms: Record<string, RaidMapTile>;
 }
 
 export interface OverviewAbility extends AbilityRow {

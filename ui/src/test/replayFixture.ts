@@ -3,6 +3,7 @@ import type { ReplayData } from '../api/types';
 /** A made-up five-minute pull with three players, a pet, a boss and two adds of one name. */
 export const replayFixture: ReplayData = {
   encounterId: 9001,
+  instanceId: 0,
   advancedLogging: true,
   durationMs: 300_000,
   roster: [

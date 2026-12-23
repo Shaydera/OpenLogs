@@ -1,4 +1,4 @@
-import type { DataGame, MapArtTable } from './api/types';
+import type { DataGame, MapArtTable, RaidMapTable, RaidMapTile } from './api/types';
 import { currentDataGame, subscribeCurrentGame } from './currentGame';
 
 /** Game data shipped next to the app in `game-data/`, written by `openlogs-cli export-game-data`. */
@@ -86,15 +86,19 @@ export interface IconTables {
   /** Encounter ID → Encounter Journal portrait name. */
   portraits: Record<string, string> | null;
   mapArt: MapArtTable | null;
+  /** The Forever raids' minimaps; `null` while the open log is from another game. */
+  raidMaps: RaidMapTable | null;
 }
 
 const DIRECTORY = `${import.meta.env.BASE_URL}game-data/`;
+/** Written by `openlogs-cli export-raid-maps`. */
+const RAID_MAPS_DIRECTORY = `${import.meta.env.BASE_URL}raid-maps/`;
 
 /** `null` when the app ships without the file; a dev server answers missing files with its page. */
-async function fetchText(file: string): Promise<string | null> {
-  const response = await fetch(`${DIRECTORY}${file}`);
+async function fetchText(url: string, init?: RequestInit): Promise<string | null> {
+  const response = await fetch(url, init);
   if (response.status === 404 || (response.ok && !response.headers.get('content-type')?.includes('json'))) return null;
-  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.text();
 }
 
@@ -102,7 +106,7 @@ let manifestRequest: Promise<GameDataManifest | null> | null = null;
 
 /** `null` without game data. A failed request is not remembered, so the next call tries again. */
 export function gameDataManifest(): Promise<GameDataManifest | null> {
-  manifestRequest ??= fetchText('manifest.json').then((text) => (text === null ? null : (JSON.parse(text) as GameDataManifest)));
+  manifestRequest ??= fetchText(`${DIRECTORY}manifest.json`).then((text) => (text === null ? null : (JSON.parse(text) as GameDataManifest)));
   return manifestRequest.catch(() => {
     manifestRequest = null;
     return null;
@@ -114,8 +118,10 @@ async function tableText(file: string, game: DataGame = 'retail'): Promise<strin
   const manifest = await gameDataManifest();
   if (!manifest || (game === 'forever' && !manifest.forever)) return null;
   const path = game === 'forever' ? `forever/${file}` : file;
-  return fetchText(`${path}?v=${manifest.fetchedUnixMs}`);
+  return fetchText(`${DIRECTORY}${path}?v=${manifest.fetchedUnixMs}`);
 }
+
+export const raidMapTileUrl = (table: RaidMapTable, tile: RaidMapTile): string => `${RAID_MAPS_DIRECTORY}${tile.file}.jpg?v=${table.build}`;
 
 /** The Mythic+ dungeon table for the engine. */
 export const dungeonsJson = (): Promise<string | null> => tableText('dungeons.json').catch(() => null);
@@ -229,13 +235,15 @@ const RETRY_MS = 30_000;
 const spellIcons: Record<DataGame, SpellIcons | null> = { retail: null, forever: null };
 let portraits: IconTables['portraits'] = null;
 let mapArt: IconTables['mapArt'] = null;
-let tables: IconTables = { spells: null, portraits: null, mapArt: null };
+let raidMaps: IconTables['raidMaps'] = null;
+let tables: IconTables = { spells: null, portraits: null, mapArt: null, raidMaps: null };
 const listeners = new Set<() => void>();
 /** By table, and for spell icons by game too, such as `spells:forever`. */
 const nextAttempt = new Map<string, number>();
 
 function publish() {
-  tables = { spells: spellIcons[currentDataGame()], portraits, mapArt };
+  const game = currentDataGame();
+  tables = { spells: spellIcons[game], portraits, mapArt, raidMaps: game === 'forever' ? raidMaps : null };
   listeners.forEach((listener) => listener());
 }
 
@@ -262,6 +270,10 @@ export function loadIconTables() {
   });
   loadTable('mapArt', mapArt !== null, () => tableText('map-art.json'), (text) => {
     mapArt = JSON.parse(text);
+  });
+  if (game !== 'forever') return;
+  loadTable('raidMaps', raidMaps !== null, () => fetchText(`${RAID_MAPS_DIRECTORY}maps.json`, { cache: 'no-cache' }), (text) => {
+    raidMaps = JSON.parse(text);
   });
 }
 

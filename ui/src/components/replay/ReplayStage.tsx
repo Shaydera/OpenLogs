@@ -8,6 +8,7 @@ import { pressGesture, wheelZoomFactor } from '../views/zoomGeometry';
 import { type Camera, fitCamera, panCamera, pinchCamera, zoomAt } from './camera';
 import { effectsAt } from './effects';
 import { unitLabel } from './hudIndex';
+import { imagesInView } from './mapArt';
 import { replayNow } from './ReplayControls';
 import { type StageColors, readStageColors } from './stageColors';
 import { STAGE_PAD_PX, type StageIndex, drawStage, effectsOnStage, hitUnit, indexStage, onOtherFloor, placeUnit, placeUnits, stageImage, stageImageFailed } from './stageDraw';
@@ -24,13 +25,15 @@ type StageNotes = { otherFloor: string[]; mapUnavailable: boolean };
 const NO_NOTES: StageNotes = { otherFloor: [], mapUnavailable: false };
 const notesKey = ({ otherFloor, mapUnavailable }: StageNotes) => JSON.stringify([otherFloor, mapUnavailable]);
 const mapArtTable = () => iconTables().mapArt;
+const raidMapTable = () => iconTables().raidMaps;
 
 /** The top-down map: units at their logged positions with the effects up. Wheel or pinch zooms, a drag pans, a double click fits, a click selects. */
 export function ReplayStage({ data, highlight, selectedEffect = null }: { data: ReplayData; highlight: number[] | null; selectedEffect?: EffectInstance | null }) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const mapArt = useSyncExternalStore(subscribeIconTables, mapArtTable);
-  const index = useMemo(() => indexStage(data, mapArt), [data, mapArt]);
+  const raidMaps = useSyncExternalStore(subscribeIconTables, raidMapTable);
+  const index = useMemo(() => indexStage(data, mapArt, raidMaps), [data, mapArt, raidMaps]);
   const [notes, setNotes] = useState(NO_NOTES);
   const highlighted = useRef<ReadonlySet<number> | null>(null);
   const pickedEffect = useRef<EffectInstance | null>(null);
@@ -167,9 +170,13 @@ function mountStage(
       const src = iconSrc(icon, tables);
       return src ? stageImage(src, invalidate) : null;
     };
-    const mapUrl = replay.layers.map ? index.stageMap.imageUrl : null;
-    const mapArt = mapUrl ? stageImage(mapUrl, invalidate) : null;
-    report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable: mapUrl !== null && mapArt === null && stageImageFailed(mapUrl) });
+    const mapInView = replay.layers.map ? imagesInView(index.stageMap.images, view, w, h) : [];
+    const mapImages = mapInView.flatMap(({ url, bounds }) => {
+      const loaded = stageImage(url, invalidate);
+      return loaded ? [{ image: loaded, bounds }] : [];
+    });
+    const mapUnavailable = mapInView.length > 0 && mapInView.every(({ url }) => stageImageFailed(url));
+    report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     drawStage(ctx, {
@@ -187,7 +194,7 @@ function mountStage(
       effects: replay.layers.effects ? effectsOnStage(index, effectsAt(data, now), now) : [],
       selectedEffect: picks.selectedEffect.current,
       image,
-      mapArt,
+      mapImages,
     });
   };
 

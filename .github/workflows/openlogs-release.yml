@@ -46,6 +46,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Take the uploaded raid maps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/game-data-package.py download ui/public/raid-maps --package raid-maps
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openlogs-raid-maps
+          path: ui/public/raid-maps/
+          if-no-files-found: error
+          retention-days: 1
       - name: Use a game data package uploaded today
         id: today
         continue-on-error: true
@@ -140,6 +151,10 @@ jobs:
         with:
           name: openlogs-game-data
           path: ui/public/game-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: openlogs-raid-maps
+          path: ui/public/raid-maps
       - name: Test frontend
         working-directory: ui
         run: npm test
@@ -196,6 +211,10 @@ jobs:
         with:
           name: openlogs-game-data
           path: ui/public/game-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: openlogs-raid-maps
+          path: ui/public/raid-maps
       - name: Build Windows desktop installer (Tauri v2, NSIS)
         run: npm run tauri -- build --bundles nsis
       - name: Collect exactly one NSIS installer

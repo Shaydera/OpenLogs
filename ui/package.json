@@ -7,6 +7,7 @@
   "scripts": {
     "wasm": "node scripts/build-wasm.mjs",
     "gamedata": "cargo run --release -p openlogs-cli -- export-game-data public/game-data",
+    "raidmaps": "cargo run --release -p openlogs-cli -- export-raid-maps public/raid-maps",
     "images": "node scripts/fetch-images.mjs",
     "dev": "npm run wasm && vite",
     "build": "npm run wasm && tsc --noEmit && vite build",

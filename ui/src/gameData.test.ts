@@ -48,6 +48,50 @@ describe('game data tables', () => {
     expect(mapArtRequests(), 'a loaded table is kept').toBe(2);
   });
 
+  describe('raid maps', () => {
+    const RAID_MAPS = { build: '1.60.1.71619', maps: { '2981': [{ file: 7268900, minX: -5333.33, maxX: -4800, minY: 4800, maxY: 5333.33 }] }, rooms: {} };
+
+    const load = async (raidMaps: () => Response) => {
+      const requested: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          requested.push(url);
+          if (url.includes('manifest.json')) return json('{"fetchedUnixMs":1}');
+          if (url.includes('map-art.json')) return json(JSON.stringify(MAP_ART));
+          return url.includes('raid-maps/') ? raidMaps() : new Response('', { status: 404 });
+        }),
+      );
+      const { iconTables, subscribeIconTables, loadIconTables } = await import('./gameData');
+      const { setCurrentLog } = await import('./currentGame');
+      subscribeIconTables(() => {});
+      loadIconTables();
+      await vi.waitFor(() => expect(iconTables().mapArt).toEqual(MAP_ART));
+      return { iconTables, setCurrentLog, asked: () => requested.some((url) => url.includes('raid-maps/')) };
+    };
+
+    it('load once a log turns out to be from Forever and stay out of a retail log', async () => {
+      const { iconTables, setCurrentLog, asked } = await load(() => json(JSON.stringify(RAID_MAPS)));
+      expect(asked()).toBe(false);
+
+      setCurrentLog({ dataGame: 'forever' });
+      await vi.waitFor(() => expect(iconTables().raidMaps).toEqual(RAID_MAPS));
+
+      setCurrentLog({ dataGame: 'retail' });
+      expect(iconTables().raidMaps).toBeNull();
+    });
+
+    it('may be missing from a build', async () => {
+      const { iconTables, setCurrentLog, asked } = await load(() => new Response('', { status: 404 }));
+      setCurrentLog({ dataGame: 'forever' });
+      await vi.waitFor(() => expect(asked()).toBe(true));
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(iconTables().raidMaps).toBeNull();
+      expect(iconTables().mapArt).toEqual(MAP_ART);
+    });
+  });
+
   it('asks for no Forever table when the export has none', async () => {
     const requested: string[] = [];
     vi.stubGlobal(

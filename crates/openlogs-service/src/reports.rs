@@ -209,11 +209,13 @@ pub fn replay(
     curated: &Curated,
     channels: &ChannelSpells,
     spell_classes: &SpellClasses,
+    instance_id: u32,
     advanced_logging: bool,
 ) -> ReplayDto {
     replay_dto(
         fight,
         &openlogs_analysis::replay(fight, curated, channels, spell_classes),
+        instance_id,
         advanced_logging,
     )
 }

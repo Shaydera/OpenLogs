@@ -494,6 +494,7 @@ impl Engine {
                     curated,
                     &self.tables().channels,
                     &self.tables().spell_classes,
+                    self.summary(args.fight_index)?.instance_id,
                     self.index.advanced_logging,
                 ))
             }

@@ -10,6 +10,10 @@ use openlogs_index::{index_file, load_or_build, map_log};
 mod format;
 mod game_data;
 mod inspect;
+mod minimap_tile;
+mod raid_maps;
+mod room_floor;
+mod texture;
 
 #[derive(Parser)]
 #[command(
@@ -49,6 +53,12 @@ enum Command {
         #[arg(long)]
         skip_item_hotfixes: bool,
     },
+    /// Download the Forever raids' minimaps from wago.tools for the app's replay (about 20
+    /// minutes). Tiles already in the directory are kept; delete it to download them again.
+    ExportRaidMaps {
+        /// Directory the app serves as `raid-maps/`, e.g. `ui/public/raid-maps`.
+        out_dir: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -82,6 +92,13 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: cannot export game data: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::ExportRaidMaps { out_dir } => match raid_maps::export(&out_dir) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: cannot export the raid maps: {err}");
                 ExitCode::FAILURE
             }
         },
