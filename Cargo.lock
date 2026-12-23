@@ -2411,6 +2411,7 @@ dependencies = [
  "openlogs-index",
  "openlogs-parser",
  "serde_json",
+ "tempfile",
  "texpresso",
  "thiserror 2.0.21",
 ]

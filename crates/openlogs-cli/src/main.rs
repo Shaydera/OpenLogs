@@ -9,6 +9,7 @@ use openlogs_index::{index_file, load_or_build, map_log};
 
 mod format;
 mod game_data;
+mod game_files;
 mod inspect;
 mod minimap_tile;
 mod raid_maps;
@@ -54,7 +55,7 @@ enum Command {
         skip_item_hotfixes: bool,
     },
     /// Download the Forever raids' minimaps from wago.tools for the app's replay (about 20
-    /// minutes). Tiles already in the directory are kept; delete it to download them again.
+    /// minutes). Downloaded files are kept in `target/game-files`, so a repeat is quick.
     ExportRaidMaps {
         /// Directory the app serves as `raid-maps/`, e.g. `ui/public/raid-maps`.
         out_dir: PathBuf,
