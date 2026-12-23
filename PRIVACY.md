@@ -18,14 +18,12 @@ The website [openlogs.gg](https://openlogs.gg) and the web app at [app.openlogs.
 
 None of it leaves your device. Removing a log from the recent list deletes its entry and its index. A log whose file the app no longer finds leaves the recent list, and its index is removed once it is no longer among the 20 most recently used. The same goes for the old index of a log that changed on disk and got a new one when you opened it again. To delete everything, delete the folder `%LOCALAPPDATA%\gg.openlogs.desktop` and, if it exists, `%APPDATA%\gg.openlogs.desktop`, which earlier versions used.
 
-**Images from the Wowhead CDN.** Unlike the web app, the desktop app loads spell, class and boss images and map art from `wow.zamimg.com`, the image server of Wowhead (ZAM Network LLC, USA). To load an image, the app sends the usual request data to that server: your IP address, the time, the image requested and browser details such as the user agent. See the [Wowhead privacy policy](https://www.wowhead.com/privacy) for how they handle this data. Without a network connection the app still works; missing images show the initials of their name instead.
-
 **Update check.** Unless you turn it off in the settings under Updates, the desktop app asks the GitHub API (`api.github.com`, GitHub, Inc., USA) for the list of OpenLogs releases when it starts and every 30 minutes while it runs, to tell you about a newer version. GitHub receives the usual request data: your IP address, the time and browser details such as the user agent. See [GitHub's privacy statement](https://github.com/site/privacy). The app does not update itself; a notice links to the release page, which opens in your browser.
 
-All other game data ships with the app, and OpenLogs sends no other requests itself. It runs in Microsoft's WebView2 runtime, which can contact Microsoft on its own, for example for SmartScreen checks and its own updates; see the [Microsoft privacy statement](https://www.microsoft.com/privacy/privacystatement). Installers are downloaded from GitHub; see [GitHub's privacy statement](https://github.com/site/privacy).
+All game data, spell, class and boss images and map art included, ships with the app, and OpenLogs sends no other requests itself. It runs in Microsoft's WebView2 runtime, which can contact Microsoft on its own, for example for SmartScreen checks and its own updates; see the [Microsoft privacy statement](https://www.microsoft.com/privacy/privacystatement). Installers are downloaded from GitHub; see [GitHub's privacy statement](https://github.com/site/privacy).
 
 ## Your own builds
 
-The dev server and `npm --prefix ui run build` load the images from the Wowhead CDN like the desktop app; `npm --prefix ui run build:web` serves them itself and links the privacy notice given in `VITE_PRIVACY_URL` at build time. If you host a build for others, you are responsible for its privacy notice.
+Builds serve the game images themselves, like the desktop app; `npm --prefix ui run build:web` also links the privacy notice given in `VITE_PRIVACY_URL` at build time. The dev server loads the images from `wow.zamimg.com`, the image server of Wowhead (ZAM Network LLC, USA), which receives your IP address, the time, the image requested and browser details such as the user agent; see the [Wowhead privacy policy](https://www.wowhead.com/privacy). If you host a build for others, you are responsible for its privacy notice.
 
-Last updated: 28 October 2026
+Last updated: 23 December 2026

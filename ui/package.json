@@ -10,7 +10,7 @@
     "raidmaps": "cargo run --release -p openlogs-cli -- export-raid-maps public/raid-maps",
     "images": "node scripts/fetch-images.mjs",
     "dev": "npm run wasm && vite",
-    "build": "npm run wasm && tsc --noEmit && vite build",
+    "build": "node scripts/copy-images.mjs --check && npm run wasm && tsc --noEmit && vite build && node scripts/copy-images.mjs",
     "build:web": "node scripts/copy-images.mjs --check && npm run wasm && tsc --noEmit && vite build --mode web && node scripts/copy-images.mjs",
     "lint": "tsc --noEmit",
     "test": "vitest run"

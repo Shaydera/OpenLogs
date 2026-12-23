@@ -1,5 +1,5 @@
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef } from 'react';
-import { APP_VERSION, IN_DESKTOP_APP, IS_WEBSITE, PRIVACY_NOTICE_URL, SOURCE_URL } from '../build';
+import { APP_VERSION, BUNDLES_IMAGES, IN_DESKTOP_APP, IS_WEBSITE, PRIVACY_NOTICE_URL, SOURCE_URL } from '../build';
 import type { GameDataManifest } from '../gameData';
 import { formatLocalDate } from '../i18n/format';
 import { type MessageKey, t } from '../i18n/i18n';
@@ -187,7 +187,7 @@ export function SettingsDialog() {
               </>
             ) : (
               <>
-                <p className="settings-note">{t('settings.privacyImages')}</p>
+                {!BUNDLES_IMAGES && <p className="settings-note">{t('settings.privacyImages')}</p>}
                 {IN_DESKTOP_APP && <p className="settings-note">{t('settings.privacyUpdates')}</p>}
                 <p className="settings-note">{t('settings.privacyDelete')}</p>
               </>
