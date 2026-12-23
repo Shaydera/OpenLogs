@@ -1447,6 +1447,21 @@ export interface MapArtTable {
   pins: Record<string, BossPin>;
 }
 
+/** A minimap image of a raid and the world it covers. */
+export interface RaidMapTile {
+  file: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface RaidMapTable {
+  build: string;
+  /** By instance ID. */
+  maps: Record<string, RaidMapTile[]>;
+}
+
 export interface OverviewAbility extends AbilityRow {
   /** Pet names merged into the pet row; 0 for other rows. */
   pets: number;
