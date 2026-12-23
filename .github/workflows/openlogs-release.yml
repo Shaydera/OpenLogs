@@ -125,7 +125,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - name: Install Rust WASM target
         run: rustup target add wasm32-unknown-unknown
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: wasm-bindgen@${{ needs.validate.outputs.wasm_bindgen }}
           fallback: none
@@ -183,7 +183,7 @@ jobs:
             ui/package-lock.json
       - name: Install Rust WASM target
         run: rustup target add wasm32-unknown-unknown
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: wasm-bindgen@${{ needs.validate.outputs.wasm_bindgen }}
           fallback: none
