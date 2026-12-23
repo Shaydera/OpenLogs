@@ -1,6 +1,7 @@
+use std::array;
 use std::collections::BTreeMap;
 
-use openlogs_gamedata::{Corner, MapTile, RaidRoom, Triangle};
+use openlogs_gamedata::{Corner, MapTile, Mix, Triangle};
 
 use crate::texture::Image;
 
@@ -12,38 +13,37 @@ const MIN_UPWARD: f32 = 0.02;
 /// Brightness of a vertical face; a level one has 1.
 const WALL_LIGHT: f32 = 0.45;
 
-/// How a material looks: its texture in every stored size, largest first.
+/// How a material looks: each of its textures in every stored size, largest first.
 pub struct Surface {
-    pub sizes: Vec<Image>,
+    pub layers: Vec<Vec<Image>>,
+    pub mix: Mix,
     pub cut_out: bool,
 }
 
-/// The triangles that face up and reach below the room's ceiling.
-pub fn floor_triangles(room: &RaidRoom, triangles: &[Triangle]) -> Vec<Triangle> {
+/// The triangles that face up and reach below `cut_at`, the room's ceiling.
+pub fn floor_triangles(cut_at: f32, triangles: &[Triangle]) -> Vec<Triangle> {
     triangles
         .iter()
         .filter(|triangle| {
             upward(triangle) > MIN_UPWARD
-                && triangle
-                    .corners
-                    .iter()
-                    .any(|corner| corner.at[2] < room.cut_at)
+                && triangle.corners.iter().any(|corner| corner.at[2] < cut_at)
         })
         .copied()
         .collect()
 }
 
-/// The room's floor from above with north at the top, and where it lies; `None` without triangles.
+/// The room's floor below `cut_at` from above with north at the top, and where it lies; `None`
+/// without triangles, which are in log coordinates.
 pub fn draw_floor(
-    room: &RaidRoom,
+    cut_at: f32,
     file: u32,
     triangles: &[Triangle],
     surfaces: &BTreeMap<usize, Surface>,
 ) -> Option<(MapTile, Image)> {
-    let mut canvas = Canvas::around(room, triangles)?;
+    let mut canvas = Canvas::around(cut_at, triangles)?;
     for triangle in triangles {
         if let Some(surface) = surfaces.get(&triangle.material) {
-            canvas.draw(room, triangle, surface);
+            canvas.draw(cut_at, triangle, surface);
         }
     }
     let image = canvas.averaged();
@@ -95,12 +95,12 @@ struct Canvas {
 impl Canvas {
     const PER_YD: f32 = PX_PER_YD * SAMPLES as f32;
 
-    fn around(room: &RaidRoom, triangles: &[Triangle]) -> Option<Self> {
+    fn around(cut_at: f32, triangles: &[Triangle]) -> Option<Self> {
         let places: Vec<[f32; 2]> = triangles
             .iter()
             .flat_map(|triangle| triangle.corners)
-            .filter(|corner| corner.at[2] < room.cut_at)
-            .map(|corner| room.to_log([corner.at[0], corner.at[1]]))
+            .filter(|corner| corner.at[2] < cut_at)
+            .map(|corner| [corner.at[0], corner.at[1]])
             .collect();
         let first = *places.first()?;
         let (low, high) = places.iter().fold((first, first), |(low, high), &[x, y]| {
@@ -122,9 +122,9 @@ impl Canvas {
         })
     }
 
-    fn draw(&mut self, room: &RaidRoom, triangle: &Triangle, surface: &Surface) {
+    fn draw(&mut self, cut_at: f32, triangle: &Triangle, surface: &Surface) {
         let [a, b, c] = triangle.corners.map(|corner| {
-            let [x, y] = room.to_log([corner.at[0], corner.at[1]]);
+            let [x, y, _] = corner.at;
             [
                 (self.west - y) * Self::PER_YD,
                 (self.north - x) * Self::PER_YD,
@@ -135,7 +135,12 @@ impl Canvas {
             return;
         }
         let light = WALL_LIGHT + (1.0 - WALL_LIGHT) * upward(triangle);
-        let texture = size_for(surface, triangle, area);
+        let textures: Vec<&Image> = surface
+            .layers
+            .iter()
+            .enumerate()
+            .map(|(layer, sizes)| size_for(sizes, layer, triangle, area))
+            .collect();
         let span = |axis: usize, end: usize| {
             let values = [a[axis], b[axis], c[axis]];
             let low = values.into_iter().fold(f32::INFINITY, f32::min);
@@ -153,29 +158,27 @@ impl Canvas {
                 if weights.iter().any(|&weight| weight < 0.0) {
                     continue;
                 }
-                let blend = |part: fn(&Corner) -> f32| -> f32 {
-                    triangle
-                        .corners
-                        .iter()
-                        .zip(weights)
-                        .map(|(corner, weight)| part(corner) * weight)
-                        .sum()
-                };
-                let height = blend(|corner| corner.at[2]);
+                let height: f32 = triangle
+                    .corners
+                    .iter()
+                    .zip(weights)
+                    .map(|(corner, weight)| corner.at[2] * weight)
+                    .sum();
                 let at = row * self.width + column;
-                if height >= room.cut_at || height <= self.top[at] {
+                if height >= cut_at || height <= self.top[at] {
                     continue;
                 }
-                let [r, g, b, alpha] = texel(
-                    texture,
-                    blend(|corner| corner.uv[0]),
-                    blend(|corner| corner.uv[1]),
-                );
-                if surface.cut_out && alpha < 128 {
+                let corner = blended(triangle, weights);
+                let texels: Vec<[u8; 4]> = textures
+                    .iter()
+                    .zip(corner.uvs)
+                    .map(|(texture, [u, v])| texel(texture, u, v))
+                    .collect();
+                if surface.cut_out && texels[0][3] < 128 {
                     continue;
                 }
                 self.top[at] = height;
-                self.rgb[at] = [r, g, b].map(|part| f32::from(part) * light);
+                self.rgb[at] = mixed(surface.mix, &texels, &corner).map(|part| part * light);
             }
         }
     }
@@ -206,13 +209,57 @@ impl Canvas {
     }
 }
 
+/// What the corners say about one place in a triangle.
+struct Blended {
+    uvs: [[f32; 2]; 4],
+    /// The first texture's part of a [`Mix::Overlay`], from 0 to 1.
+    strength: f32,
+    weights: [f32; 4],
+}
+
+fn blended(triangle: &Triangle, weights: [f32; 3]) -> Blended {
+    let blend = |part: &dyn Fn(&Corner) -> f32| -> f32 {
+        triangle
+            .corners
+            .iter()
+            .zip(weights)
+            .map(|(corner, weight)| part(corner) * weight)
+            .sum()
+    };
+    let share = |byte: u8| f32::from(byte) / f32::from(u8::MAX);
+    Blended {
+        uvs: array::from_fn(|set| array::from_fn(|axis| blend(&|corner| corner.uvs[set][axis]))),
+        strength: blend(&|corner| share(corner.color[3])),
+        weights: array::from_fn(|layer| blend(&|corner| share(corner.weights[layer]))),
+    }
+}
+
+/// The colour of the material's textures together.
+fn mixed(mix: Mix, texels: &[[u8; 4]], corner: &Blended) -> [f32; 3] {
+    let shares = match mix {
+        Mix::Single => [1.0, 0.0, 0.0, 0.0],
+        Mix::Overlay => {
+            let covered = (1.0 - corner.strength) * f32::from(texels[1][3]) / f32::from(u8::MAX);
+            [1.0 - covered, covered, 0.0, 0.0]
+        }
+        Mix::Weights => corner.weights,
+    };
+    array::from_fn(|part| {
+        texels
+            .iter()
+            .zip(shares)
+            .map(|(texel, share)| f32::from(texel[part]) * share)
+            .sum()
+    })
+}
+
 /// The stored size with about one texel per sample over a triangle of `area` (doubled) samples.
-fn size_for<'a>(surface: &'a Surface, triangle: &Triangle, area: f32) -> &'a Image {
-    let [a, b, c] = triangle.corners.map(|corner| corner.uv);
-    let full = &surface.sizes[0];
+fn size_for<'a>(sizes: &'a [Image], layer: usize, triangle: &Triangle, area: f32) -> &'a Image {
+    let [a, b, c] = triangle.corners.map(|corner| corner.uvs[layer]);
+    let full = &sizes[0];
     let texels = cross(a, b, c).abs() * (full.width * full.height) as f32;
     let halvings = (texels / area.abs()).log2() / 2.0;
-    &surface.sizes[(halvings.round().max(0.0) as usize).min(surface.sizes.len() - 1)]
+    &sizes[(halvings.round().max(0.0) as usize).min(sizes.len() - 1)]
 }
 
 fn texel(image: &Image, u: f32, v: f32) -> [u8; 4] {
@@ -229,28 +276,28 @@ fn texel(image: &Image, u: f32, v: f32) -> [u8; 4] {
 
 #[cfg(test)]
 mod tests {
+    use openlogs_gamedata::Place;
+
     use super::*;
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const BLUE: [u8; 4] = [0, 0, 255, 255];
     const HOLE: [u8; 4] = [0, 0, 0, 0];
 
-    const ROOM: RaidRoom = RaidRoom {
-        encounters: &[],
-        building: 0,
-        group: 0,
-        origin: [1000.0, 500.0],
-        turned_deg: 0.0,
-        cut_at: 50.0,
-    };
+    const CUT_AT: f32 = 50.0;
+
+    fn one_pixel(color: [u8; 4]) -> Vec<Image> {
+        vec![Image {
+            width: 1,
+            height: 1,
+            rgba: color.to_vec(),
+        }]
+    }
 
     fn surface(color: [u8; 4]) -> Surface {
         Surface {
-            sizes: vec![Image {
-                width: 1,
-                height: 1,
-                rgba: color.to_vec(),
-            }],
+            layers: vec![one_pixel(color)],
+            mix: Mix::Single,
             cut_out: true,
         }
     }
@@ -259,7 +306,10 @@ mod tests {
     fn square(x: f32, y: f32, height: f32, material: usize) -> Vec<Triangle> {
         let corner = |dx: f32, dy: f32| Corner {
             at: [x + dx, y + dy, height],
-            uv: [dx / 10.0, dy / 10.0],
+            normal: [0.0, 0.0, 1.0],
+            uvs: [[dx / 10.0, dy / 10.0]; 4],
+            color: [127, 127, 127, 255],
+            weights: [255, 0, 0, 0],
         };
         let (a, b, c, d) = (
             corner(0.0, 0.0),
@@ -286,9 +336,9 @@ mod tests {
         image.rgba[at..at + 4].try_into().unwrap()
     }
 
-    fn draw(room: &RaidRoom, triangles: &[Triangle]) -> (MapTile, Image) {
+    fn draw(triangles: &[Triangle]) -> (MapTile, Image) {
         let surfaces = BTreeMap::from([(0, surface(RED)), (1, surface(BLUE)), (2, surface(HOLE))]);
-        draw_floor(room, 7, &floor_triangles(room, triangles), &surfaces).unwrap()
+        draw_floor(CUT_AT, 7, &floor_triangles(CUT_AT, triangles), &surfaces).unwrap()
     }
 
     #[test]
@@ -297,7 +347,7 @@ mod tests {
         let ceiling = seen_from_below(square(0.0, 0.0, 40.0, 1));
         let roof = square(0.0, 0.0, 60.0, 1);
 
-        let (_, image) = draw(&ROOM, &[roof, floor, ceiling].concat());
+        let (_, image) = draw(&[roof, floor, ceiling].concat());
 
         assert_eq!(color_at(&image, 0.5, 0.5), RED);
     }
@@ -307,20 +357,26 @@ mod tests {
         let floor = square(0.0, 0.0, 0.0, 0);
         let leaves = square(0.0, 0.0, 10.0, 2);
 
-        let (_, image) = draw(&ROOM, &[floor, leaves].concat());
+        let (_, image) = draw(&[floor, leaves].concat());
 
         assert_eq!(color_at(&image, 0.5, 0.5), RED);
     }
 
     #[test]
     fn a_turned_building_is_drawn_north_up_where_the_log_has_it() {
-        let turned = RaidRoom {
-            turned_deg: 90.0,
-            ..ROOM
-        };
+        let quarter_turn = Place([
+            [0.0, -1.0, 0.0, 1000.0],
+            [1.0, 0.0, 0.0, 500.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ]);
         let (near, far) = (square(0.0, 0.0, 0.0, 0), square(10.0, 0.0, 0.0, 1));
+        let placed: Vec<Triangle> = [near, far]
+            .concat()
+            .iter()
+            .map(|triangle| triangle.placed(&quarter_turn))
+            .collect();
 
-        let (tile, image) = draw(&turned, &[near, far].concat());
+        let (tile, image) = draw(&placed);
 
         for (bound, yards) in [
             (tile.min_x, 990.0),
@@ -332,5 +388,21 @@ mod tests {
         }
         assert_eq!(color_at(&image, 0.25, 0.5), BLUE);
         assert_eq!(color_at(&image, 0.75, 0.5), RED);
+    }
+    #[test]
+    fn two_layers_blend_by_the_corner_strength() {
+        let mut floor = square(0.0, 0.0, 0.0, 0);
+        for corner in floor.iter_mut().flat_map(|half| &mut half.corners) {
+            corner.color[3] = 51;
+        }
+        let overlay = Surface {
+            layers: vec![one_pixel(RED), one_pixel(BLUE)],
+            mix: Mix::Overlay,
+            cut_out: false,
+        };
+
+        let (_, image) = draw_floor(CUT_AT, 7, &floor, &BTreeMap::from([(0, overlay)])).unwrap();
+
+        assert_eq!(color_at(&image, 0.5, 0.5), [51, 0, 204, 255]);
     }
 }

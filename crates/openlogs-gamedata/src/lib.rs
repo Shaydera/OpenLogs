@@ -2,6 +2,7 @@
 //! crowd-control spells, Mythic+ dungeons, boss portraits, the replay's map art index and raid
 //! map tiles, item and enchant names, and talent tree layouts.
 
+mod binary;
 mod boss_portraits;
 mod building;
 mod channel_spells;
@@ -17,15 +18,21 @@ mod http_fetch;
 mod icon_name;
 mod items;
 mod map_art;
+mod place;
 mod raid_maps;
+mod raid_rooms;
 mod specs;
 mod spell_classes;
 mod spell_icons;
 mod talent_layouts;
 mod talent_trees;
+mod world_tile;
 
 pub use boss_portraits::{BossPortraitError, BossPortraitTable};
-pub use building::{Building, Corner, Material, Triangle, building, group_triangles};
+pub use building::{
+    Building, Corner, Look, Material, Mix, PLAIN, Part, Prop, Triangle, building, group_triangles,
+    shares,
+};
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
 pub use csv_columns::MissingColumn;
 pub use curated::{
@@ -58,10 +65,9 @@ pub use http_fetch::HttpFetch;
 pub use icon_name::is_valid_icon_name;
 pub use items::{ItemCsvs, ItemRow, ItemTable, ItemTableError};
 pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
-pub use raid_maps::{
-    FOREVER_RAIDS, FOREVER_ROOMS, MapTile, RaidMapError, RaidMapTable, RaidRoom, minimap_tiles,
-    wdt_files,
-};
+pub use place::Place;
+pub use raid_maps::{FOREVER_RAIDS, MapTile, RaidMapError, RaidMapTable, minimap_tiles, wdt_files};
+pub use raid_rooms::{MapFloor, RAID_ROOMS, RaidGame, RaidRoom};
 pub use specs::{ClassInfo, PrimaryStat, Role, SpecInfo, class, classes, spec, specs};
 pub use spell_classes::{SpellClasses, SpellClassesError};
 pub use spell_icons::{SpellIconError, SpellIconTable};
@@ -71,4 +77,7 @@ pub use talent_layouts::{
 };
 pub use talent_trees::{
     TalentTree, TalentTreeCsvs, TalentTrees, TalentTreesError, TreeRole, tree_role,
+};
+pub use world_tile::{
+    Placed, TileFiles, has_big_alpha, placed_buildings, placed_props, tiles_around,
 };

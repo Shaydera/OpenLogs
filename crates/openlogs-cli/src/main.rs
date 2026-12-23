@@ -12,6 +12,7 @@ mod game_data;
 mod game_files;
 mod inspect;
 mod minimap_tile;
+mod out_dir;
 mod raid_maps;
 mod room_floor;
 mod texture;

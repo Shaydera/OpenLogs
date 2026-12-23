@@ -8,15 +8,24 @@ use openlogs_gamedata::{
 };
 use thiserror::Error;
 
+use crate::out_dir::write_whole;
+
 /// wago.tools turns file downloads away (HTTP 429) after a few dozen quick ones.
 const DOWNLOAD_GAP: Duration = Duration::from_secs(4);
 /// Not relative to the working directory: npm runs the exports from `ui`.
 const STORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/game-files");
 
+/// World and building files, models, their skins and textures.
+const GAME_FILE_STARTS: [&[u8; 4]; 4] = [b"REVM", b"MD21", b"SKIN", b"BLP2"];
+
 #[derive(Debug, Error)]
 pub enum GameFileError {
     #[error(transparent)]
     Fetch(#[from] FetchError),
+    #[error("the build has no file {0}")]
+    Missing(u32),
+    #[error("the answer for file {0} is no game file")]
+    NoGameFile(u32),
     #[error("the game file store failed: {0}")]
     Store(#[from] io::Error),
 }
@@ -44,6 +53,15 @@ impl<F: Fetch> GameFiles<F> {
         match fs::read(&path) {
             Err(err) if err.kind() == ErrorKind::NotFound => {
                 let bytes = download_file(&self.fetch, id, &self.build)?;
+                if is_refusal(&bytes) {
+                    return Err(GameFileError::Missing(id));
+                }
+                if !GAME_FILE_STARTS
+                    .iter()
+                    .any(|start| bytes.starts_with(*start))
+                {
+                    return Err(GameFileError::NoGameFile(id));
+                }
                 write_whole(&path, &bytes)?;
                 Ok(bytes)
             }
@@ -54,6 +72,11 @@ impl<F: Fetch> GameFiles<F> {
     pub fn map_table(&self) -> Result<Vec<u8>, FetchError> {
         download_map_table(&self.fetch, &self.build)
     }
+}
+
+/// wago.tools answers with nothing or a JSON error, but status 200, for a file it does not have.
+fn is_refusal(answer: &[u8]) -> bool {
+    answer.is_empty() || answer.starts_with(b"{")
 }
 
 pub fn store() -> &'static Path {
@@ -70,23 +93,17 @@ pub fn slow_downloads() -> impl Fetch {
     }
 }
 
-/// Puts the file under its name only once it is complete.
-pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let part = path.with_extension("part");
-    fs::write(&part, bytes)?;
-    fs::rename(&part, path)
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
 
     use super::*;
 
-    /// Answers with the URL it was asked for, after `failures` errors.
+    /// Answers with a texture that names the URL it was asked for, after `failures` errors.
     #[derive(Default)]
     struct Site {
         failures: usize,
+        answer: Option<&'static [u8]>,
         asked: Mutex<usize>,
     }
 
@@ -100,7 +117,8 @@ mod tests {
                     code: 500,
                 });
             }
-            Ok(url.as_bytes().to_vec())
+            let texture = [b"BLP2", url.as_bytes()].concat();
+            Ok(self.answer.map_or(texture, <[u8]>::to_vec))
         }
     }
 
@@ -142,5 +160,36 @@ mod tests {
 
         assert!(files.file(7).is_ok());
         assert_eq!(*site.asked.lock().unwrap(), 2);
+    }
+
+    #[test]
+    fn a_page_instead_of_the_file_is_not_kept() {
+        let maintenance = Site {
+            answer: Some(b"<!DOCTYPE html>"),
+            ..Site::default()
+        };
+        let store = tempfile::tempdir().unwrap();
+
+        let page = open(&maintenance, "1.60.1", store.path()).file(7);
+
+        assert!(matches!(page, Err(GameFileError::NoGameFile(7))));
+        let site = Site::default();
+        assert!(open(&site, "1.60.1", store.path()).file(7).is_ok());
+    }
+
+    #[test]
+    fn a_file_the_site_does_not_have_is_missing() {
+        for answer in [&b""[..], br#"{"error":"File not found"}"#] {
+            let site = Site {
+                answer: Some(answer),
+                ..Site::default()
+            };
+            let store = tempfile::tempdir().unwrap();
+            let files = open(&site, "1.60.1", store.path());
+
+            for _ in 0..2 {
+                assert!(matches!(files.file(7), Err(GameFileError::Missing(7))));
+            }
+        }
     }
 }
