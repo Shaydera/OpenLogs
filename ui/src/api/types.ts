@@ -1377,6 +1377,7 @@ export interface EffectInstance {
 
 export interface ReplayData {
   encounterId: number;
+  instanceId: number;
   advancedLogging: boolean;
   durationMs: number;
   roster: PlayerRef[];

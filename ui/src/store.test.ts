@@ -1722,6 +1722,7 @@ describe('timeline and events views', () => {
 describe('replay', () => {
   const replayOf = (durationMs: number): ReplayData => ({
     encounterId: 1,
+    instanceId: 0,
     advancedLogging: true,
     durationMs,
     roster: [],
