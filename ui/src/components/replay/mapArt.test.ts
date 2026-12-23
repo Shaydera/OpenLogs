@@ -145,7 +145,8 @@ describe('the minimap tiles of a raid', () => {
   const RAID = 2981;
   const north = { minX: 0, maxX: 500, minY: 0, maxY: 500 };
   const south = { minX: -500, maxX: 0, minY: 0, maxY: 500 };
-  const raidMaps: RaidMapTable = { build: '1.60.1.71619', maps: { [RAID]: [{ file: 1, ...north }, { file: 2, ...south }] } };
+  const cave = { minX: -50, maxX: 50, minY: 50, maxY: 150 };
+  const raidMaps: RaidMapTable = { build: '1.60.1.71619', maps: { [RAID]: [{ file: 1, ...north }, { file: 2, ...south }] }, rooms: { 3347: { file: 3, ...cave } } };
   const fight = (overrides: Partial<ReplayData>) => pull([track(1, [[100, 200], [120, 210]], UNKNOWN_MAP)], overrides);
 
   it('are all placed for a pull in that raid', () => {
@@ -155,6 +156,12 @@ describe('the minimap tiles of a raid', () => {
       { url: raidMapTileUrl(raidMaps, first), bounds: north },
       { url: raidMapTileUrl(raidMaps, second), bounds: south },
     ]);
+  });
+
+  it('give way to the floor of a room below the ground', () => {
+    const inCave = fight({ instanceId: RAID, encounterId: 3347 });
+
+    expect(stageMap(inCave, null, raidMaps).images).toEqual([{ url: raidMapTileUrl(raidMaps, raidMaps.rooms[3347]), bounds: cave }]);
   });
 
   it('are missing for any other instance', () => {

@@ -19,7 +19,7 @@ export type StageMap = {
   uiMapId: number | null;
   /** The opening view in world yards. */
   frame: Bounds | null;
-  /** Only for raid maps: the floor's map image, or the raid's minimap tiles. */
+  /** Only for raid maps: the floor's map image, the raid's minimap tiles, or the floor of a room below them. */
   images: PlacedImage[];
 };
 
@@ -125,8 +125,9 @@ function openingFrame(data: ReplayData, table: MapArtTable | null, uiMapId: numb
 }
 
 function raidMapTiles(data: ReplayData, raidMaps: RaidMapTable | null): PlacedImage[] {
-  const tiles = raidMaps?.maps[data.instanceId];
-  if (!raidMaps || !tiles) return [];
+  if (!raidMaps) return [];
+  const room = raidMaps.rooms[data.encounterId];
+  const tiles = room ? [room] : (raidMaps.maps[data.instanceId] ?? []);
   return tiles.map((tile) => ({ url: raidMapTileUrl(raidMaps, tile), bounds: { minX: tile.minX, maxX: tile.maxX, minY: tile.minY, maxY: tile.maxY } }));
 }
 

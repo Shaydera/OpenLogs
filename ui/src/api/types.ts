@@ -1447,7 +1447,7 @@ export interface MapArtTable {
   pins: Record<string, BossPin>;
 }
 
-/** A minimap image of a raid and the world it covers. */
+/** A map image of a raid and the world it covers. */
 export interface RaidMapTile {
   file: number;
   minX: number;
@@ -1460,6 +1460,8 @@ export interface RaidMapTable {
   build: string;
   /** By instance ID. */
   maps: Record<string, RaidMapTile[]>;
+  /** By encounter ID: the floor of a room below the ground, shown instead of the raid's tiles. */
+  rooms: Record<string, RaidMapTile>;
 }
 
 export interface OverviewAbility extends AbilityRow {

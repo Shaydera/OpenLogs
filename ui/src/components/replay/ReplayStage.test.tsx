@@ -155,7 +155,7 @@ describe('ReplayStage', () => {
     const inRaid = (instanceId: number): ReplayData => ({ ...pull([still(1, 100, 200, 0), still(2, 110, 210, 0)]), instanceId });
 
     it('one missing tile does not hide the others', async () => {
-      tables.raidMaps = { build: 'tiles', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      tables.raidMaps = { build: 'tiles', maps: { [RAID]: [tile(1, 0), tile(2, 100)] }, rooms: {} };
       const loads = (image: HTMLImageElement) => image.src.includes('/1.jpg');
       vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
       for (const side of ['naturalWidth', 'naturalHeight'] as const) {
@@ -170,7 +170,7 @@ describe('ReplayStage', () => {
     });
 
     it('a missing tile raises no note while another is still loading', async () => {
-      tables.raidMaps = { build: 'slow', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      tables.raidMaps = { build: 'slow', maps: { [RAID]: [tile(1, 0), tile(2, 100)] }, rooms: {} };
       vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockImplementation(function (this: HTMLImageElement) {
         return this.src.includes('/1.jpg');
       });
@@ -181,7 +181,7 @@ describe('ReplayStage', () => {
     });
 
     it('says so when no tile loads, but not in a dungeon', async () => {
-      tables.raidMaps = { build: 'broken', maps: { [RAID]: [tile(1, 0), tile(2, 100)] } };
+      tables.raidMaps = { build: 'broken', maps: { [RAID]: [tile(1, 0), tile(2, 100)] }, rooms: {} };
       imagesSettle(0);
       const { rerender } = render(<ReplayStage data={inRaid(230)} highlight={null} />);
       await nextFrameDrawn();

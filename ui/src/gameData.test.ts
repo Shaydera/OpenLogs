@@ -49,7 +49,7 @@ describe('game data tables', () => {
   });
 
   describe('raid maps', () => {
-    const RAID_MAPS = { build: '1.60.1.71619', maps: { '2981': [{ file: 7268900, minX: -5333.33, maxX: -4800, minY: 4800, maxY: 5333.33 }] } };
+    const RAID_MAPS = { build: '1.60.1.71619', maps: { '2981': [{ file: 7268900, minX: -5333.33, maxX: -4800, minY: 4800, maxY: 5333.33 }] }, rooms: {} };
 
     const load = async (raidMaps: () => Response) => {
       const requested: string[] = [];
