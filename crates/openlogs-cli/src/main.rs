@@ -12,6 +12,8 @@ mod game_data;
 mod inspect;
 mod minimap_tile;
 mod raid_maps;
+mod room_floor;
+mod texture;
 
 #[derive(Parser)]
 #[command(

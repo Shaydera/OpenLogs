@@ -3,6 +3,7 @@
 //! map tiles, item and enchant names, and talent tree layouts.
 
 mod boss_portraits;
+mod building;
 mod channel_spells;
 mod csv_columns;
 mod curated;
@@ -24,6 +25,7 @@ mod talent_layouts;
 mod talent_trees;
 
 pub use boss_portraits::{BossPortraitError, BossPortraitTable};
+pub use building::{Building, Corner, Material, Triangle, building, group_triangles};
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
 pub use csv_columns::MissingColumn;
 pub use curated::{
@@ -56,7 +58,10 @@ pub use http_fetch::HttpFetch;
 pub use icon_name::is_valid_icon_name;
 pub use items::{ItemCsvs, ItemRow, ItemTable, ItemTableError};
 pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
-pub use raid_maps::{FOREVER_RAIDS, MapTile, RaidMapError, RaidMapTable, minimap_tiles, wdt_files};
+pub use raid_maps::{
+    FOREVER_RAIDS, FOREVER_ROOMS, MapTile, RaidMapError, RaidMapTable, RaidRoom, minimap_tiles,
+    wdt_files,
+};
 pub use specs::{ClassInfo, PrimaryStat, Role, SpecInfo, class, classes, spec, specs};
 pub use spell_classes::{SpellClasses, SpellClassesError};
 pub use spell_icons::{SpellIconError, SpellIconTable};

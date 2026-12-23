@@ -1,60 +1,21 @@
-use jpeg_encoder::{ColorType, Encoder, EncodingError};
-use texpresso::Format;
-use thiserror::Error;
-
-const JPEG_QUALITY: u8 = 88;
-/// The `BLP2` header's encoding for DXT textures.
-const DXT: u8 = 2;
-/// The `BLP2` header's alpha type for DXT1.
-const DXT1: u8 = 0;
-
-#[derive(Debug, Error)]
-pub enum TileError {
-    #[error("the tile is no DXT1 texture")]
-    Format,
-    #[error("the tile is cut off")]
-    Truncated,
-    #[error("the tile could not be written as JPEG: {0}")]
-    Jpeg(#[from] EncodingError),
-}
+use crate::texture::{TextureError, read_texture};
 
 /// The minimap texture `blp` as a JPEG; `None` for a tile of one flat colour, which shows no map.
-pub fn tile_jpeg(blp: &[u8]) -> Result<Option<Vec<u8>>, TileError> {
-    if !blp.starts_with(b"BLP2") || blp.get(8) != Some(&DXT) || blp.get(10) != Some(&DXT1) {
-        return Err(TileError::Format);
-    }
-    let field = |at: usize| {
-        let bytes = blp.get(at..at + 4).ok_or(TileError::Truncated)?;
-        Ok::<_, TileError>(u32::from_le_bytes(bytes.try_into().expect("four bytes")) as usize)
-    };
-    let side = |at: usize| u16::try_from(field(at)?).map_err(|_| TileError::Format);
-    let (width, height) = (side(12)?, side(16)?);
-    let (offset, length) = (field(20)?, field(84)?);
-    let texture = offset
-        .checked_add(length)
-        .and_then(|end| blp.get(offset..end))
-        .ok_or(TileError::Truncated)?;
-    let (columns, rows) = (usize::from(width), usize::from(height));
-    if texture.len() < Format::Bc1.compressed_size(columns, rows) {
-        return Err(TileError::Truncated);
-    }
-
-    let mut rgba = vec![0; columns * rows * 4];
-    Format::Bc1.decompress(texture, columns, rows, &mut rgba);
-    let mut pixels = rgba.chunks_exact(4);
-    let first = pixels.next().ok_or(TileError::Format)?;
-    if pixels.all(|pixel| pixel == first) {
+pub fn tile_jpeg(blp: &[u8]) -> Result<Option<Vec<u8>>, TextureError> {
+    let tile = read_texture(blp)?.swap_remove(0);
+    let mut pixels = tile.rgba.chunks_exact(4);
+    let first = pixels.next();
+    if pixels.all(|pixel| Some(pixel) == first) {
         return Ok(None);
     }
-    let mut jpeg = Vec::new();
-    Encoder::new(&mut jpeg, JPEG_QUALITY).encode(&rgba, width, height, ColorType::Rgba)?;
-    Ok(Some(jpeg))
+    tile.jpeg().map(Some)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const DXT: u8 = 2;
     const RED: u8 = 0xF8;
     const BLUE: u8 = 0x1F;
 
@@ -86,10 +47,10 @@ mod tests {
     #[test]
     fn a_texture_that_cannot_be_read_is_refused() {
         let paletted = blp(1, [0, RED], [BLUE, 0]);
-        assert!(matches!(tile_jpeg(&paletted), Err(TileError::Format)));
+        assert!(matches!(tile_jpeg(&paletted), Err(TextureError::Format)));
 
         let whole = blp(DXT, [0, RED], [BLUE, 0]);
         let cut_off = &whole[..whole.len() - 1];
-        assert!(matches!(tile_jpeg(cut_off), Err(TileError::Truncated)));
+        assert!(matches!(tile_jpeg(cut_off), Err(TextureError::Truncated)));
     }
 }

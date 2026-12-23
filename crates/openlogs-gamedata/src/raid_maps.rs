@@ -11,6 +11,39 @@ use crate::csv_columns::{CsvReadError, MissingColumn, numbers};
 /// The Forever raids the replay has maps for: Hyjal Summit and The Barrow Deeps.
 pub const FOREVER_RAIDS: &[u32] = &[2981, 3052];
 
+/// A room below the ground of a raid, whose floor the replay shows instead of the raid's tiles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RaidRoom {
+    pub encounters: &'static [u32],
+    /// The building model's root file, and the group that holds the room.
+    pub building: u32,
+    pub group: usize,
+    /// Where the raid's terrain file places the building, in log coordinates.
+    pub origin: [f32; 2],
+    pub turned_deg: f32,
+    /// Height in the building that lies above the floor and below the room's ceiling.
+    pub cut_at: f32,
+}
+
+impl RaidRoom {
+    /// A place in the building, in log coordinates.
+    pub fn to_log(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let (sin, cos) = self.turned_deg.to_radians().sin_cos();
+        let [north, west] = self.origin;
+        [north + x * cos - y * sin, west + x * sin + y * cos]
+    }
+}
+
+/// The Rootspire below Hyjal Summit: Council of Thorns and Nythus the Dreambound.
+pub const FOREVER_ROOMS: &[RaidRoom] = &[RaidRoom {
+    encounters: &[3347, 3348],
+    building: 7385605,
+    group: 0,
+    origin: [-5050.55, 4870.05],
+    turned_deg: 89.5,
+    cut_at: -100.0,
+}];
+
 const GRID: usize = 64;
 const TILE_YD: f32 = 1600.0 / 3.0;
 /// Each tile's entry in the `MAID` chunk: eight file IDs, the minimap last.
@@ -29,6 +62,8 @@ pub enum RaidMapError {
     Truncated,
     #[error("the map has no minimap tiles")]
     NoTiles,
+    #[error("the building model has no {0} chunk")]
+    MissingChunk(String),
 }
 
 /// A minimap image and the world it covers, in log coordinates.
@@ -47,6 +82,8 @@ pub struct MapTile {
 pub struct RaidMapTable {
     pub build: String,
     pub maps: BTreeMap<u32, Vec<MapTile>>,
+    /// Encounter ID → the floor of its room, for the encounters of a [`RaidRoom`].
+    pub rooms: BTreeMap<u32, MapTile>,
 }
 
 impl RaidMapTable {
@@ -106,7 +143,10 @@ fn tile(file: u32, col: usize, row: usize) -> MapTile {
 }
 
 /// The data of the first chunk `name`; the file stores chunk names reversed.
-fn chunk<'a>(mut file: &'a [u8], name: &[u8; 4]) -> Result<Option<&'a [u8]>, RaidMapError> {
+pub(crate) fn chunk<'a>(
+    mut file: &'a [u8],
+    name: &[u8; 4],
+) -> Result<Option<&'a [u8]>, RaidMapError> {
     while !file.is_empty() {
         let length = u32_at(file, 4).ok_or(RaidMapError::Truncated)? as usize;
         let (data, rest) = file[8..]
@@ -120,7 +160,7 @@ fn chunk<'a>(mut file: &'a [u8], name: &[u8; 4]) -> Result<Option<&'a [u8]>, Rai
     Ok(None)
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
+pub(crate) fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     let field = bytes.get(at..at + 4)?;
     Some(u32::from_le_bytes(field.try_into().ok()?))
 }
