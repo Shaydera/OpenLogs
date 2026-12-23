@@ -13,6 +13,7 @@ vi.mock('../api/client', () => ({
 vi.mock('../gameData', () => ({ gameDataManifest: vi.fn() }));
 const build = vi.hoisted(() => ({
   IS_WEBSITE: false,
+  BUNDLES_IMAGES: false,
   IN_DESKTOP_APP: false,
   APP_VERSION: '0.1.0-beta8',
   PRIVACY_NOTICE_URL: undefined as string | undefined,

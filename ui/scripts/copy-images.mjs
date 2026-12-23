@@ -1,5 +1,5 @@
-// Copies the images from `npm run images` into the website build (see src/imageBase.ts) and makes
-// sure the build loads none from the Wowhead CDN. `--check` only checks that the images are there.
+// Copies the images from `npm run images` into the website or desktop build (see src/imageBase.ts) and
+// makes sure the build loads none from the Wowhead CDN. `--check` only checks that the images are there.
 import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

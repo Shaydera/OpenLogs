@@ -37,12 +37,7 @@ PACKAGES = {
     GAME_DATA: Package('openlogs-game-data.tar.gz', 'manifest.json'),
     RAID_MAPS: Package('openlogs-raid-maps.tar.gz', 'maps.json'),
 }
-NOTES = (
-    'The game data the release ships when it cannot export it from wago.tools. '
-    'Each successful release export replaces it; '
-    'upload one yourself with `.github/scripts/game-data-package.py upload`. '
-    'The raid maps are only ever uploaded by hand, and every release ships them.'
-)
+NOTES = 'The game data the release ships when it cannot export it from wago.tools, and its raid maps.'
 
 
 def gh(*args):

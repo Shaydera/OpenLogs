@@ -1,4 +1,4 @@
-// Downloads the game images the web build serves itself (see src/imageBase.ts) into images/,
+// Downloads the game images the builds serve themselves (see src/imageBase.ts) into images/,
 // keeping files already there and removing those no longer used. Reads the exported game data,
 // so run `npm run gamedata` first.
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';

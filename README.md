@@ -51,7 +51,7 @@ Boss HP over each pull, deaths, first death, raid DPS and potions side by side, 
 The analysis runs right where the file is: in your browser as WebAssembly or in the desktop app. OpenLogs never sends the log anywhere. It is indexed once and the index is kept locally, so opening it again is instant; a 3–4 GiB raid log is indexed in under 5 seconds.
 
 - **In the browser** at [app.openlogs.gg](https://app.openlogs.gg): nothing to install. Works in current Chrome, Edge and Firefox; Chrome and Edge reopen recent logs with one click (the browser may ask to allow reading the file), other browsers ask you to choose the file again.
-- **Desktop app** from the [releases](https://github.com/Shaydera/OpenLogs/releases): the same app in its own window (Tauri). Installs like any Windows program on Windows 10 and 11, works offline and tells you when a new release is out (you can turn that off in the settings).
+- **Desktop app** from the [releases](https://github.com/Shaydera/OpenLogs/releases): the same app in its own window (Tauri). Installs like any Windows program on Windows 10 and 11, works offline, game images included, and tells you when a new release is out (you can turn that off in the settings).
 
 ## Get started
 
@@ -71,6 +71,7 @@ cargo install wasm-bindgen-cli --version 0.2.130
 npm install
 npm --prefix ui install
 npm --prefix ui run gamedata   # download spell icons, dungeons and boss portraits
+npm --prefix ui run images     # download the game images the builds ship (about 90 MB)
 npm --prefix ui run raidmaps   # optional, about 20 minutes: download the WoW Forever raid maps for the replay
 ```
 
@@ -78,18 +79,17 @@ Website:
 
 ```sh
 npm --prefix ui run dev        # run with hot reload on http://localhost:5173
-npm --prefix ui run images     # download the game images the website serves itself
 npm --prefix ui run build:web  # static site in ui/dist, with the images
 ```
-
-`npm --prefix ui run build` builds the same site without the images; it loads them from the Wowhead CDN instead, like the desktop app.
 
 Desktop app:
 
 ```sh
 npm run tauri dev              # run the app with hot reload
-npm run tauri build            # build an installer
+npm run tauri build            # build an installer, with the images
 ```
+
+The dev server and `npm run tauri dev` load the game images from the Wowhead CDN instead of shipping them.
 
 Tests:
 
@@ -121,7 +121,7 @@ cargo run -p openlogs-cli -- dump-fights path/to/WoWCombatLog.txt
 
 ## Data sources
 
-Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. Each complete export also replaces the package on the `game-data` release, which a release ships when its own export fails. A package uploaded the same day (UTC) is used without exporting; to upload one, run `python .github/scripts/game-data-package.py upload ui/public/game-data` after the export. The WoW Forever raid maps in the replay are the game's minimap tiles; for boss rooms below the ground, the floor is drawn from the game's building model. They are exported by hand (`npm --prefix ui run raidmaps`) and uploaded with `python .github/scripts/game-data-package.py upload ui/public/raid-maps --package raid-maps`; every release ships the last upload and fails without one. The export keeps tiles that are already there, so delete `ui/public/raid-maps` first to refresh them after a game patch. The website also ships the images from the Wowhead CDN, so it sends no requests to third parties; the desktop app loads those from the CDN. Without a network connection the app still works; missing images show the initials of their name instead.
+Spell, class and boss images and map art come from the Wowhead CDN; spell icon names, dungeon and boss data from [wago.tools](https://wago.tools). The game data is exported with each release (`npm --prefix ui run gamedata`) and ships with the app. Each complete export also replaces the package on the `game-data` release, which a release ships when its own export fails. A package uploaded the same day (UTC) is used without exporting; to upload one, run `python .github/scripts/game-data-package.py upload ui/public/game-data` after the export. The WoW Forever raid maps in the replay are the game's minimap tiles; for boss rooms below the ground, the floor is drawn from the game's building model. They are exported by hand (`npm --prefix ui run raidmaps`) and uploaded with `python .github/scripts/game-data-package.py upload ui/public/raid-maps --package raid-maps`; every release ships the last upload and fails without one. The export keeps tiles that are already there, so delete `ui/public/raid-maps` first to refresh them after a game patch. The website and the desktop app ship the images from the Wowhead CDN as well, so neither loads anything from there. An image the CDN did not have when they were fetched shows the initials of its name instead.
 
 World of Warcraft is a trademark of Blizzard Entertainment. OpenLogs is not affiliated with Blizzard or RPGLogs.
 
