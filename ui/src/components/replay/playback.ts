@@ -1,4 +1,4 @@
-import type { ReplayAura, ReplayCast, ReplayDeath, ReplayHealthTrack, ReplayTrack, ReplayUnit } from '../../api/types';
+import type { ReplayAura, ReplayCast, ReplayDeath, ReplayHealthTrack, ReplayPowerTrack, ReplayTrack, ReplayUnit } from '../../api/types';
 import type { HudIndex } from './hudIndex';
 
 export const STALE_MS = 2000;
@@ -27,7 +27,7 @@ export function groupBy<T>(items: T[], key: (item: T) => number): Map<number, T[
 export type Placement = { x: number; y: number; facing: number; stale: boolean; dead: boolean } | null;
 
 /** Index of the last element of the sorted `values` that is `<= t`; -1 when all are later. */
-function lastAtOrBefore(values: number[], t: number): number {
+export function lastAtOrBefore(values: number[], t: number): number {
   let lo = 0;
   let hi = values.length - 1;
   let found = -1;
@@ -48,20 +48,25 @@ function lerpAngle(from: number, to: number, f: number): number {
   return from + turn * f;
 }
 
-function placementOn(track: ReplayTrack, t: number): { x: number; y: number; facing: number; stale: boolean } | null {
-  const i = lastAtOrBefore(track.t, t);
+/** Between which samples `t` lies: `share` of the way from sample `i` to the next. Across a gap in the log the last one holds. */
+export function sampleAt(times: number[], t: number): { i: number; share: number; stale: boolean } | null {
+  const i = lastAtOrBefore(times, t);
   if (i < 0) return null;
-  const next = i + 1;
-  const held = { x: track.x[i], y: track.y[i], facing: track.facing[i] };
-  if (next >= track.t.length) return { ...held, stale: t - track.t[i] > STALE_MS };
-  const gap = track.t[next] - track.t[i];
-  if (gap > STALE_MS) return { ...held, stale: true };
-  const f = (t - track.t[i]) / gap;
+  if (i + 1 >= times.length) return { i, share: 0, stale: t - times[i] > STALE_MS };
+  const gap = times[i + 1] - times[i];
+  return gap > STALE_MS ? { i, share: 0, stale: true } : { i, share: (t - times[i]) / gap, stale: false };
+}
+
+function placementOn(track: ReplayTrack, t: number): { x: number; y: number; facing: number; stale: boolean } | null {
+  const at = sampleAt(track.t, t);
+  if (!at) return null;
+  const { i, share, stale } = at;
+  if (share === 0) return { x: track.x[i], y: track.y[i], facing: track.facing[i], stale };
   return {
-    x: track.x[i] + (track.x[next] - track.x[i]) * f,
-    y: track.y[i] + (track.y[next] - track.y[i]) * f,
-    facing: lerpAngle(track.facing[i], track.facing[next], f),
-    stale: false,
+    x: track.x[i] + (track.x[i + 1] - track.x[i]) * share,
+    y: track.y[i] + (track.y[i + 1] - track.y[i]) * share,
+    facing: lerpAngle(track.facing[i], track.facing[i + 1], share),
+    stale,
   };
 }
 
@@ -131,11 +136,16 @@ export function healthAt(track: ReplayHealthTrack, t: number): { current: number
   return i < 0 ? null : { current: track.current[i], max: track.max[i] };
 }
 
+/** `null` before the first sample and for an empty pool. */
+export function powerOn(track: ReplayPowerTrack, t: number): { powerType: number; current: number; max: number } | null {
+  const i = lastAtOrBefore(track.t, t);
+  return i >= 0 && track.max[i] > 0 ? { powerType: track.powerType, current: track.current[i], max: track.max[i] } : null;
+}
+
 /** The latest primary-power sample of `actor` at or before `t`; `null` before the first one or without any. */
 export function powerAt(hud: HudIndex, actor: number, t: number): { powerType: number; current: number; max: number } | null {
   const track = hud.power.get(actor);
-  const i = track ? lastAtOrBefore(track.t, t) : -1;
-  return track && i >= 0 && track.max[i] > 0 ? { powerType: track.powerType, current: track.current[i], max: track.max[i] } : null;
+  return track ? powerOn(track, t) : null;
 }
 
 /** The unit `actor` targets at `t`: the latest change at or before it. */

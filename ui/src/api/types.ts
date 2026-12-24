@@ -1464,6 +1464,25 @@ export interface RaidMapTable {
   rooms: Record<string, RaidMapTile>;
 }
 
+/** A boss room for the 3D replay: a circle of `radius` yards around `centre`. */
+export interface RaidRoom {
+  file: string;
+  /** Instance ID. */
+  raid: number;
+  centre: [x: number, y: number];
+  floor: number;
+  radius: number;
+}
+
+export interface RaidRoomTable {
+  /** By game. */
+  builds: Record<string, string>;
+  /** By encounter ID. */
+  rooms: Record<string, RaidRoom>;
+  /** Textures whose transparency is an image of its own. */
+  masks: number[];
+}
+
 export interface OverviewAbility extends AbilityRow {
   /** Pet names merged into the pet row; 0 for other rows. */
   pets: number;
