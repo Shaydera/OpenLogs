@@ -2406,11 +2406,14 @@ name = "openlogs-cli"
 version = "0.4.1"
 dependencies = [
  "clap",
+ "flate2",
  "jpeg-encoder",
  "openlogs-gamedata",
  "openlogs-index",
  "openlogs-parser",
+ "serde",
  "serde_json",
+ "tempfile",
  "texpresso",
  "thiserror 2.0.21",
 ]

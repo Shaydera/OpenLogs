@@ -11,6 +11,7 @@ license = "AGPL-3.0-or-later"
 [workspace.dependencies]
 clap = { version = "4.5", features = ["derive"] }
 csv = "1.4"
+flate2 = "1"
 jpeg-encoder = "0.7"
 memchr = "2.7"
 memmap2 = "0.9"

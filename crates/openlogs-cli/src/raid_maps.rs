@@ -1,114 +1,107 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
-use std::fs;
-use std::io::{self, ErrorKind};
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::Path;
 
 use openlogs_gamedata::{
-    FOREVER_PRODUCT, FOREVER_RAIDS, FOREVER_ROOMS, Fetch, HttpFetch, MapTile, Paced, RaidMapTable,
-    RaidRoom, Retry, Retrying, building, download_file, download_map_table, group_triangles,
-    latest_build, minimap_tiles, wdt_files,
+    FOREVER_PRODUCT, FOREVER_RAIDS, Fetch, Look, MapFloor, MapTile, RAID_ROOMS, RaidMapTable,
+    RaidRoom, Triangle, building, group_triangles, latest_build, minimap_tiles, placed_buildings,
+    tiles_around, wdt_files,
 };
 
+use crate::game_files::{GameFiles, slow_downloads, store};
 use crate::minimap_tile::tile_jpeg;
+use crate::out_dir::{Export, refuse_other_files};
 use crate::room_floor::{Surface, draw_floor, floor_triangles};
-use crate::texture::read_texture;
+use crate::texture::{Image, read_texture};
 
-/// wago.tools turns file downloads away (HTTP 429) after a few dozen quick ones.
-const DOWNLOAD_GAP: Duration = Duration::from_secs(4);
 const TABLE_FILE: &str = "maps.json";
 
 /// Writes the files the app loads from `raid-maps/`: the minimap tiles of the Forever raids and
 /// the floors of their rooms below the ground.
 pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
-    let fetch = Retrying {
-        inner: Paced {
-            inner: HttpFetch::for_bulk_data(),
-            gap: DOWNLOAD_GAP,
-        },
-        retry: Retry::DOWNLOADS,
-    };
+    let fetch = slow_downloads();
     let build = latest_build(&fetch, FOREVER_PRODUCT)?;
-    let map_table = download_map_table(&fetch, &build)?;
+    refuse_other_files(out_dir, TABLE_FILE)?;
+    let files = GameFiles::open(fetch, build, store())?;
+    let map_table = files.map_table()?;
 
-    fs::create_dir_all(out_dir)?;
-    let table_path = out_dir.join(TABLE_FILE);
-    match fs::remove_file(&table_path) {
-        Err(err) if err.kind() != ErrorKind::NotFound => return Err(err.into()),
-        _ => {}
-    }
-    let mut rooms = BTreeMap::new();
-    for room in FOREVER_ROOMS {
-        let floor = export_room(&fetch, room, &build, out_dir)?;
-        println!(
-            "Room floor {}: encounters {:?}",
-            floor.file, room.encounters
-        );
-        rooms.extend(room.encounters.iter().map(|&encounter| (encounter, floor)));
-    }
-    let mut maps = BTreeMap::new();
+    let mut images = BTreeMap::new();
+    let (mut maps, mut rooms) = (BTreeMap::new(), BTreeMap::new());
     for (raid, wdt_file) in wdt_files(&map_table, FOREVER_RAIDS)? {
-        let mut tiles = minimap_tiles(&download_file(&fetch, wdt_file, &build)?)?;
+        let wdt = files.file(wdt_file)?;
+        for room in RAID_ROOMS.iter().filter(|room| room.raid == raid) {
+            if let Some(floor) = &room.map_floor {
+                let (tile, image) = room_floor(&files, room, floor, &wdt)?;
+                images.insert(image_name(tile.file), image.jpeg()?);
+                println!("Room floor {}: encounters {:?}", tile.file, room.encounters);
+                rooms.extend(room.encounters.iter().map(|&encounter| (encounter, tile)));
+            }
+        }
+        let mut tiles = minimap_tiles(&wdt)?;
         let listed = tiles.len();
-        let mut kept = 0;
         let mut flat = Vec::new();
         for tile in &tiles {
-            let path = image_path(out_dir, tile.file);
-            if path.exists() {
-                kept += 1;
-                continue;
-            }
-            match tile_jpeg(&download_file(&fetch, tile.file, &build)?)? {
-                Some(jpeg) => write_image(&path, &jpeg)?,
+            match tile_jpeg(&files.file(tile.file)?)? {
+                Some(jpeg) => {
+                    images.insert(image_name(tile.file), jpeg);
+                }
                 None => flat.push(tile.file),
             }
         }
         tiles.retain(|tile| !flat.contains(&tile.file));
-        println!(
-            "Raid {raid}: {} of {listed} tiles show a map, {kept} of them already there",
-            tiles.len()
-        );
+        println!("Raid {raid}: {} of {listed} tiles show a map", tiles.len());
         maps.insert(raid, tiles);
     }
-    // Written last: the app and the package upload take the maps only with their table.
     let table = RaidMapTable {
-        build: build.clone(),
+        build: files.build().to_string(),
         maps,
         rooms,
     };
-    fs::write(&table_path, table.to_json())?;
+    let export = Export {
+        files: images,
+        index: TABLE_FILE,
+        index_bytes: table.to_json().into(),
+    };
+    export.write(out_dir)?;
     println!(
-        "Forever {build}: raid maps written to {}",
+        "Forever {}: raid maps written to {}",
+        files.build(),
         out_dir.display()
     );
     Ok(())
 }
 
-fn image_path(out_dir: &Path, file: u32) -> PathBuf {
-    out_dir.join(format!("{file}.jpg"))
+fn image_name(file: u32) -> String {
+    format!("{file}.jpg")
 }
 
-/// A half-written image under its final name would count as already there in the next export.
-fn write_image(path: &Path, jpeg: &[u8]) -> io::Result<()> {
-    let part = path.with_extension("part");
-    fs::write(&part, jpeg)?;
-    fs::rename(&part, path)
-}
-
-fn export_room(
-    fetch: &impl Fetch,
+/// The floor of a room below the ground.
+fn room_floor(
+    files: &GameFiles<impl Fetch>,
     room: &RaidRoom,
-    build: &str,
-    out_dir: &Path,
-) -> Result<MapTile, Box<dyn Error>> {
-    let model = building(&download_file(fetch, room.building, build)?)?;
-    let group = *model
-        .groups
-        .get(room.group)
-        .ok_or("the building has no such group")?;
-    let triangles = group_triangles(&download_file(fetch, group, build)?)?;
-    let triangles = floor_triangles(room, &triangles);
+    floor: &MapFloor,
+    wdt: &[u8],
+) -> Result<(MapTile, Image), Box<dyn Error>> {
+    let objects = tiles_around(wdt, room.centre, room.radius)?
+        .iter()
+        .map(|tile| files.file(tile.objects))
+        .collect::<Result<Vec<_>, _>>()?;
+    let place = placed_buildings(&objects)?
+        .into_iter()
+        .find(|placed| placed.file == floor.building)
+        .ok_or("the room's building does not stand there")?
+        .place;
+    let model = building(&files.file(floor.building)?)?;
+    let part = model
+        .parts
+        .get(floor.part)
+        .ok_or("the building has no such part")?
+        .file;
+    let triangles: Vec<Triangle> = group_triangles(&files.file(part)?)?
+        .iter()
+        .map(|triangle| triangle.placed(&place))
+        .collect();
+    let triangles = floor_triangles(floor.cut_at, &triangles);
     let used: BTreeSet<usize> = triangles.iter().map(|triangle| triangle.material).collect();
     let mut surfaces = BTreeMap::new();
     for index in used {
@@ -116,14 +109,17 @@ fn export_room(
             .materials
             .get(index)
             .ok_or("the building has no such material")?;
+        let mut layers = Vec::new();
+        for &texture in &material.layers {
+            layers.push(read_texture(&files.file(texture)?)?);
+        }
         let surface = Surface {
-            sizes: read_texture(&download_file(fetch, material.texture, build)?)?,
-            cut_out: material.cut_out,
+            layers,
+            mix: material.mix,
+            cut_out: material.look == Look::CutOut,
         };
         surfaces.insert(index, surface);
     }
-    let (tile, image) =
-        draw_floor(room, group, &triangles, &surfaces).ok_or("the room has no floor")?;
-    write_image(&image_path(out_dir, group), &image.jpeg()?)?;
-    Ok(tile)
+    draw_floor(floor.cut_at, part, &triangles, &surfaces)
+        .ok_or_else(|| "the room has no floor".into())
 }

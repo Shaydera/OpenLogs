@@ -20,6 +20,7 @@ ui/dist/
 ui/src/engine/pkg/
 ui/public/game-data/
 ui/public/raid-maps/
+ui/public/raid-rooms/
 ui/images/
 
 # Tauri generated schemas

@@ -12,10 +12,15 @@ path = "src/main.rs"
 
 [dependencies]
 clap.workspace = true
+flate2.workspace = true
 jpeg-encoder.workspace = true
 openlogs-gamedata = { workspace = true, features = ["http"] }
 openlogs-index.workspace = true
 openlogs-parser.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 texpresso.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

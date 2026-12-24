@@ -165,7 +165,7 @@ fn retail_talent_layouts<F: Fetch>(
     spell_misc: &[u8],
     manifest: &[u8],
 ) -> Result<TalentLayouts, DownloadError> {
-    let table = |name: &str| db2_table(fetch, name, build);
+    let table = |name: &str| download_table(fetch, name, build);
     let layouts = TalentLayouts::retail_from_csv(&RetailTraitCsvs {
         trait_node: &table("TraitNode")?,
         node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
@@ -301,7 +301,7 @@ fn gear_tables<F: Fetch>(
     build: &str,
     manifest: &[u8],
 ) -> Result<GearTables, DownloadError> {
-    let table = |name: &str| db2_table(fetch, name, build);
+    let table = |name: &str| download_table(fetch, name, build);
     Ok(GearTables {
         items: ItemTable::from_csv(&ItemCsvs {
             item_sparse: &table("ItemSparse")?,
@@ -320,7 +320,7 @@ fn talent_tables<F: Fetch>(
     spell_misc: &[u8],
     manifest: &[u8],
 ) -> Result<(TalentTrees, TalentLayouts), DownloadError> {
-    let table = |name: &str| db2_table(fetch, name, build);
+    let table = |name: &str| download_table(fetch, name, build);
     let csvs = TalentTreeCsvs {
         trait_node: &table("TraitNode")?,
         node_x_entry: &table("TraitNodeXTraitNodeEntry")?,
@@ -351,7 +351,8 @@ pub fn latest_build<F: Fetch>(fetch: &F, product: &'static str) -> Result<String
         .ok_or(DownloadError::NoBuild(product))
 }
 
-fn db2_table<F: Fetch>(fetch: &F, name: &str, build: &str) -> Result<Vec<u8>, FetchError> {
+/// The export of the game table `name`.
+pub fn download_table<F: Fetch>(fetch: &F, name: &str, build: &str) -> Result<Vec<u8>, FetchError> {
     fetch.get(&table_url(
         &format!("https://wago.tools/db2/{name}/csv"),
         build,
