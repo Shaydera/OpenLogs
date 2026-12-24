@@ -53,3 +53,5 @@ export function readStageColors(root: HTMLElement): StageColors {
     mapDim: token('map-dim'),
   };
 }
+
+export const stageFont = (weight: number, px: number, family: string) => `${weight} ${px}px ${family}`;

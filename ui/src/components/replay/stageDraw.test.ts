@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { EffectAnchor, MapArtTable, ReplayData, ReplayTrack } from '../../api/types';
+import type { EffectAnchor, ReplayData, ReplayTrack } from '../../api/types';
 import { type ReplayLayers, initialState } from '../../store';
 import { replayFixture } from '../../test/replayFixture';
 import type { EffectState } from './effects';
+import { type FlatGround, drawFlatGround, mapArtOnScreen } from './flatGround';
 import type { StageColors } from './stageColors';
-import { HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, indexStage, mapArtOnScreen, placeUnits } from './stageDraw';
+import { HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, indexStage, placeUnits } from './stageDraw';
+import { flatView } from './stageView';
 
 const SHOWN_FLOOR = 2001;
 const OTHER_FLOOR = 2002;
@@ -12,13 +14,13 @@ const OTHER_FLOOR = 2002;
 const still = (actor: number, x: number, y: number, map = SHOWN_FLOOR): ReplayTrack => ({ actor, t: [0, 1_000], x: [x, x], y: [y, y], facing: [0, 0], map: [map, map] });
 const filters = { ...initialState().replay.filters, hidden: [] };
 const CAM = { cx: 100, cy: 200, scale: 5 };
+const VIEW = flatView(CAM, 640, 480);
+const COLORS = { effects: {}, markers: {}, classes: {} } as StageColors;
 
 const frameOf = (index: StageIndex): StageFrame => ({
-  w: 640,
-  h: 480,
+  view: VIEW,
   t: 500,
-  cam: CAM,
-  colors: { effects: {}, markers: {}, classes: {} } as StageColors,
+  colors: COLORS,
   index,
   placed: [],
   layers: initialState().replay.layers,
@@ -28,10 +30,11 @@ const frameOf = (index: StageIndex): StageFrame => ({
   effects: [],
   selectedEffect: null,
   image: () => null,
-  mapImages: [],
 });
 
-function drawn(frame: StageFrame): { name: string; args: unknown[] }[] {
+const groundOf = (ground: Partial<FlatGround>): FlatGround => ({ cam: CAM, w: 640, h: 480, colors: COLORS, layers: initialState().replay.layers, mapImages: [], ...ground });
+
+function drawn(draw: (ctx: CanvasRenderingContext2D) => void): { name: string; args: unknown[] }[] {
   const calls: { name: string; args: unknown[] }[] = [];
   const record =
     (name: PropertyKey) =>
@@ -40,7 +43,7 @@ function drawn(frame: StageFrame): { name: string; args: unknown[] }[] {
       return name === 'measureText' ? { width: 0 } : undefined;
     };
   const ctx = new Proxy({} as Record<PropertyKey, unknown>, { get: (target, name) => (name in target ? target[name] : record(name)) });
-  drawStage(ctx as unknown as CanvasRenderingContext2D, frame);
+  draw(ctx as unknown as CanvasRenderingContext2D);
   return calls;
 }
 
@@ -66,11 +69,11 @@ const effectState = (anchor: EffectAnchor): EffectState => ({
 
 describe('effect labels', () => {
   it('sit above their circle', () => {
-    expect(effectLabelAt(300, 300, 100, 80, 640, 480)).toEqual([300, 194]);
+    expect(effectLabelAt({ left: 200, right: 400, top: 200, bottom: 400 }, 80, 640, 480)).toEqual([300, 194]);
   });
 
   it('stay on the stage, below the HUD captions, when the circle reaches its edges', () => {
-    const [x, bottom] = effectLabelAt(20, 60, 200, 80, 640, 480);
+    const [x, bottom] = effectLabelAt({ left: -180, right: 220, top: -140, bottom: 260 }, 80, 640, 480);
     expect(x - 40).toBeGreaterThanOrEqual(0);
     expect(bottom - 12).toBeGreaterThanOrEqual(HUD_CAPTION_ROW_PX);
   });
@@ -87,7 +90,7 @@ describe('units on the stage', () => {
       health: [{ actor: 11, t: [0, 2_000], current: [500, 400], max: [500, 500] }],
     };
     const index = indexStage(data, null);
-    const shown = (t: number) => placeUnits(index, t, filters, CAM, 640, 480).placed.map((unit) => unit.stage.unit.actor);
+    const shown = (t: number) => placeUnits(index, t, filters, VIEW).placed.map((unit) => unit.stage.unit.actor);
     expect(shown(6_500)).toEqual([1, 11]);
     expect(shown(7_500)).toEqual([1]);
   });
@@ -105,22 +108,17 @@ describe('the map image on the stage', () => {
       ...replayFixture,
       tracks: [still(1, 100, 200), still(2, 102, 202), still(3, 300, 400, OTHER_FLOOR), still(10, 105, 205, 0)],
     };
-    const { placed, otherFloor } = placeUnits(indexStage(data, null), 500, filters, CAM, 640, 480);
+    const { placed, otherFloor } = placeUnits(indexStage(data, null), 500, filters, VIEW);
 
     expect(placed.map((unit) => unit.stage.unit.actor)).toEqual([1, 2, 10]);
     expect(otherFloor.map((stage) => stage.unit.actor)).toEqual([3]);
   });
 
   it('without art the grid is drawn even when the grid layer is off', () => {
-    const table: MapArtTable = {
-      maps: { [SHOWN_FLOOR]: { zone: 17001, floor: 1, raid: true, minX: 0, maxX: 400, minY: 0, maxY: 400 } },
-      pins: {},
-    };
-    const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200)] }, table);
     const art = { naturalWidth: 1024, naturalHeight: 1024 } as HTMLImageElement;
     const gridOff: ReplayLayers = { ...initialState().replay.layers, grid: false };
     const placedArt = { image: art, bounds: { minX: 0, maxX: 400, minY: 0, maxY: 400 } };
-    const linesDrawn = (mapImages: StageFrame['mapImages'], layers: ReplayLayers) => drawn({ ...frameOf(index), mapImages, layers }).filter(({ name }) => name === 'lineTo').length;
+    const linesDrawn = (mapImages: FlatGround['mapImages'], layers: ReplayLayers) => drawn((ctx) => drawFlatGround(ctx, groundOf({ mapImages, layers }))).filter(({ name }) => name === 'lineTo').length;
     const scaleBarOnly = linesDrawn([placedArt], gridOff);
 
     expect(linesDrawn([], gridOff)).toBeGreaterThan(scaleBarOnly);
@@ -130,10 +128,9 @@ describe('the map image on the stage', () => {
 
 describe('a map of several images', () => {
   it('is dimmed once, over all of them', () => {
-    const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200)] }, null);
     const image = { naturalWidth: 512, naturalHeight: 512 } as HTMLImageElement;
     const tile = (minX: number) => ({ image, bounds: { minX, maxX: minX + 500, minY: 0, maxY: 500 } });
-    const calls = drawn({ ...frameOf(index), mapImages: [tile(0), tile(-500)] }).map(({ name }) => name);
+    const calls = drawn((ctx) => drawFlatGround(ctx, groundOf({ mapImages: [tile(0), tile(-500)] }))).map(({ name }) => name);
 
     const veil = calls.indexOf('fillRect');
     expect(calls.slice(0, veil).filter((name) => name === 'drawImage')).toHaveLength(2);
@@ -145,9 +142,9 @@ describe('units on another floor', () => {
   const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200), still(2, 102, 202), still(3, 300, 400, OTHER_FLOOR)] }, null);
 
   it('the tooltip gives no distance to a selected unit on another floor', () => {
-    const [hovered] = placeUnits(index, 500, filters, CAM, 640, 480).placed;
+    const [hovered] = placeUnits(index, 500, filters, VIEW).placed;
     const tooltipText = (selected: number) =>
-      drawn({ ...frameOf(index), placed: [hovered], hover: hovered, selected })
+      drawn((ctx) => drawStage(ctx, { ...frameOf(index), placed: [hovered], hover: hovered, selected }))
         .filter(({ name }) => name === 'fillText')
         .map(({ args }) => String(args[0]));
 
