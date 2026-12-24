@@ -14,7 +14,10 @@ mod inspect;
 mod minimap_tile;
 mod out_dir;
 mod raid_maps;
+mod raid_rooms;
+mod room_file;
 mod room_floor;
+mod room_texture;
 mod texture;
 
 #[derive(Parser)]
@@ -61,6 +64,12 @@ enum Command {
         /// Directory the app serves as `raid-maps/`, e.g. `ui/public/raid-maps`.
         out_dir: PathBuf,
     },
+    /// Build the 3D rooms of the raid bosses from the game files on wago.tools. The first export
+    /// takes about an hour; downloaded files are kept in `target/game-files`.
+    ExportRaidRooms {
+        /// Directory the app serves as `raid-rooms/`, e.g. `ui/public/raid-rooms`.
+        out_dir: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -101,6 +110,13 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(err) => {
                 eprintln!("error: cannot export the raid maps: {err}");
+                ExitCode::FAILURE
+            }
+        },
+        Command::ExportRaidRooms { out_dir } => match raid_rooms::export(&out_dir) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(err) => {
+                eprintln!("error: cannot export the raid rooms: {err}");
                 ExitCode::FAILURE
             }
         },

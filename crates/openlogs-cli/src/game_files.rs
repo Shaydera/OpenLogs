@@ -1,10 +1,12 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use openlogs_gamedata::{
-    Fetch, FetchError, HttpFetch, Paced, Retry, Retrying, download_file, download_map_table,
+    Fetch, FetchError, HttpFetch, LiquidKind, Paced, Retry, Retrying, download_file,
+    download_map_table, download_table, liquid_kinds,
 };
 use thiserror::Error;
 
@@ -71,6 +73,14 @@ impl<F: Fetch> GameFiles<F> {
 
     pub fn map_table(&self) -> Result<Vec<u8>, FetchError> {
         download_map_table(&self.fetch, &self.build)
+    }
+
+    pub fn liquid_kinds(&self) -> Result<BTreeMap<u32, LiquidKind>, Box<dyn std::error::Error>> {
+        let table = |name| download_table(&self.fetch, name, &self.build);
+        Ok(liquid_kinds(
+            &table("LiquidType")?,
+            &table("LiquidTypeXTexture")?,
+        )?)
     }
 }
 

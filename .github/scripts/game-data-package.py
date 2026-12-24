@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Uploads the exported game data or raid maps to the `game-data` release, or unpacks them from there.
+"""Uploads exported game data, raid maps or raid rooms to the `game-data` release, or unpacks them from there.
 
     game-data-package.py upload ui/public/game-data
     game-data-package.py download ui/public/game-data [--uploaded-today]
     game-data-package.py upload ui/public/raid-maps --package raid-maps
     game-data-package.py download ui/public/raid-maps --package raid-maps
+    game-data-package.py upload ui/public/raid-rooms --package raid-rooms
+    game-data-package.py download ui/public/raid-rooms --package raid-rooms
 
 Needs the GitHub CLI, signed in or given GH_TOKEN, and GH_REPO outside a checkout of the repo.
 In a workflow, `download` writes `found=true|false` to GITHUB_OUTPUT.
@@ -33,11 +35,13 @@ class Package(NamedTuple):
 
 GAME_DATA = 'game-data'
 RAID_MAPS = 'raid-maps'
+RAID_ROOMS = 'raid-rooms'
 PACKAGES = {
     GAME_DATA: Package('openlogs-game-data.tar.gz', 'manifest.json'),
     RAID_MAPS: Package('openlogs-raid-maps.tar.gz', 'maps.json'),
+    RAID_ROOMS: Package('openlogs-raid-rooms.tar.gz', 'rooms.json'),
 }
-NOTES = 'The game data the release ships when it cannot export it from wago.tools, and its raid maps.'
+NOTES = 'The game data the release ships when it cannot export it from wago.tools, and its raid maps and rooms.'
 
 
 def gh(*args):
@@ -105,9 +109,9 @@ def download(name, folder, uploaded_today):
         folder.mkdir(parents=True)
         with tarfile.open(Path(scratch) / package.asset) as tar:
             tar.extractall(folder, filter='data')
-    if name == RAID_MAPS:
+    if name != GAME_DATA:
         set_output('found', 'true')
-        print(f'Using the raid maps uploaded on {uploaded.date().isoformat()}.')
+        print(f'Using the {name} package uploaded on {uploaded.date().isoformat()}.')
         return 0
     fetched = fetched_on(folder)
     set_output('found', 'true')

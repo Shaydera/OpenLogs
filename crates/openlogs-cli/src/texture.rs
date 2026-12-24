@@ -54,6 +54,7 @@ pub fn read_texture(blp: &[u8]) -> Result<Vec<Image>, TextureError> {
         let bytes = blp.get(at..at + 4).ok_or(TextureError::Truncated)?;
         Ok::<_, TextureError>(u32::from_le_bytes(bytes.try_into().expect("four bytes")) as usize)
     };
+    let has_alpha = blp.get(9).is_some_and(|&bits| bits > 0);
     let (full_width, full_height) = (field(12)?, field(16)?);
     let mut levels = Vec::new();
     for level in 0..MAX_LEVELS {
@@ -72,6 +73,10 @@ pub fn read_texture(blp: &[u8]) -> Result<Vec<Image>, TextureError> {
             .ok_or(TextureError::Truncated)?;
         let mut rgba = vec![0; width * height * 4];
         format.decompress(data, width, height, &mut rgba);
+        if !has_alpha {
+            rgba.chunks_exact_mut(4)
+                .for_each(|pixel| pixel[3] = u8::MAX);
+        }
         levels.push(Image {
             width,
             height,
