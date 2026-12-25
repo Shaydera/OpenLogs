@@ -83,13 +83,27 @@ pub fn placed_buildings(tiles: &[Vec<u8>]) -> Result<Vec<Placed>, RaidMapError> 
         let listed_sets = ListedSets::read(tile)?;
         for entry in optional(tile, b"MODF")?.chunks_exact(BUILDING_BYTES) {
             let (id, building) =
-                building_entry(entry, &listed_sets).ok_or(RaidMapError::Truncated)?;
+                building_entry(entry, &listed_sets, CORNER_YD).ok_or(RaidMapError::Truncated)?;
             if seen.insert(id) {
                 placed.push(building);
             }
         }
     }
     Ok(placed)
+}
+
+/// The building a map without tiles consists of, which its map file places from the middle.
+pub fn map_building(wdt: &[u8]) -> Result<Option<Placed>, RaidMapError> {
+    let listed_sets = ListedSets::read(wdt)?;
+    optional(wdt, b"MODF")?
+        .chunks_exact(BUILDING_BYTES)
+        .next()
+        .map(|entry| {
+            let (_, building) =
+                building_entry(entry, &listed_sets, 0.0).ok_or(RaidMapError::Truncated)?;
+            Ok(building)
+        })
+        .transpose()
 }
 
 /// The props of the tiles' object files; one that several tiles list comes once.
@@ -107,7 +121,8 @@ pub fn placed_props(tiles: &[Vec<u8>]) -> Result<Vec<Placed>, RaidMapError> {
     Ok(placed)
 }
 
-fn building_entry(entry: &[u8], listed: &ListedSets) -> Option<(u32, Placed)> {
+/// `corner` is how far north and west of the map's middle the entry's positions start.
+fn building_entry(entry: &[u8], listed: &ListedSets, corner: f32) -> Option<(u32, Placed)> {
     let [low_west, bottom, low_north, high_west, top, high_north] = floats_at(entry, 32)?;
     let flags = u16_at(entry, 56)?;
     let set = usize::from(u16_at(entry, 58)?);
@@ -126,17 +141,22 @@ fn building_entry(entry: &[u8], listed: &ListedSets) -> Option<(u32, Placed)> {
     }
     let placed = Placed {
         file: u32_at(entry, 0)?,
-        place: place(floats_at(entry, 8)?, floats_at(entry, 20)?, scale),
+        place: place(floats_at(entry, 8)?, floats_at(entry, 20)?, scale, corner),
         prop_sets,
-        min: [CORNER_YD - high_north, CORNER_YD - high_west, bottom],
-        max: [CORNER_YD - low_north, CORNER_YD - low_west, top],
+        min: [corner - high_north, corner - high_west, bottom],
+        max: [corner - low_north, corner - low_west, top],
     };
     Some((u32_at(entry, 4)?, placed))
 }
 
 fn prop_entry(entry: &[u8]) -> Option<(u32, Placed)> {
     let scale = f32::from(u16_at(entry, 32)?) / SCALE_UNIT;
-    let place = place(floats_at(entry, 8)?, floats_at(entry, 20)?, scale);
+    let place = place(
+        floats_at(entry, 8)?,
+        floats_at(entry, 20)?,
+        scale,
+        CORNER_YD,
+    );
     let placed = Placed {
         file: u32_at(entry, 0)?,
         place,
@@ -148,10 +168,10 @@ fn prop_entry(entry: &[u8]) -> Option<(u32, Placed)> {
 }
 
 /// The files keep the height second and turn around axes of their own.
-fn place([west, height, north]: [f32; 3], turned: [f32; 3], scale: f32) -> Place {
+fn place([west, height, north]: [f32; 3], turned: [f32; 3], scale: f32, corner: f32) -> Place {
     Place::turned(Axis::X, 90.0)
         .of(&Place::turned(Axis::Y, 90.0))
-        .of(&Place::moved([CORNER_YD - west, height, CORNER_YD - north]))
+        .of(&Place::moved([corner - west, height, corner - north]))
         .of(&Place::turned(Axis::Y, turned[1] - 270.0))
         .of(&Place::turned(Axis::Z, -turned[0]))
         .of(&Place::turned(Axis::X, turned[2] - 90.0))

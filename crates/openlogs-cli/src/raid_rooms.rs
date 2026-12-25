@@ -4,10 +4,10 @@ use std::io;
 use std::path::Path;
 
 use openlogs_gamedata::{
-    FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, Place, Placed, PropPart, RAID_ROOMS,
+    Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, Place, Placed, PropPart, RAID_ROOMS,
     RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building, ground, ground_liquids,
-    group_liquid, group_triangles, has_big_alpha, latest_build, placed_buildings, placed_props,
-    prop_model, tiles_around, wdt_files,
+    group_liquid, group_triangles, has_big_alpha, latest_build, map_building, placed_buildings,
+    placed_props, prop_model, tiles_around, wdt_files,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -22,7 +22,7 @@ const INDEX_FILE: &str = "rooms.json";
 const MB: usize = 1_000_000;
 const MAX_ROOM_BYTES: usize = 7 * MB;
 /// The app ships up to 40 MB for the 3D view; 12 of them are for the boss models.
-const MAX_BYTES: usize = 28 * MB;
+const MAX_BYTES: usize = 34 * MB;
 const TEXTURE_SIDES: [usize; 2] = [512, 256];
 const SMALL_PROP_YD: f32 = 1.0;
 
@@ -162,12 +162,13 @@ fn build_room(
     models: &mut Models<impl Fetch>,
     skipped: &mut BTreeSet<u32>,
 ) -> Result<RoomBuilder, Box<dyn Error>> {
-    if !has_big_alpha(wdt)? {
-        return Err("the map stores its ground textures in an unknown way".into());
-    }
     let tiles = tiles_around(wdt, room.centre, room.radius)?;
-    if tiles.is_empty() {
+    let only_building = map_building(wdt)?;
+    if tiles.is_empty() && only_building.is_none() {
         return Err("the map has nothing at the room's centre".into());
+    }
+    if !tiles.is_empty() && !has_big_alpha(wdt)? {
+        return Err("the map stores its ground textures in an unknown way".into());
     }
     let objects = tiles
         .iter()
@@ -180,7 +181,17 @@ fn build_room(
     for prop in placed_props(&objects)? {
         props.entry(prop.file).or_default().push(prop.place);
     }
-    for placed in placed_buildings(&objects)? {
+    let buildings: Vec<Placed> = placed_buildings(&objects)?
+        .into_iter()
+        .chain(only_building)
+        .collect();
+    if let Some(cover) = room.cover {
+        let parts = models
+            .parts(cover.prop, skipped)?
+            .ok_or("the room's cover cannot be shown")?;
+        built.add_floor_prop(parts, &cover_place(cover, &buildings)?);
+    }
+    for placed in buildings {
         if built.reaches(placed.min, placed.max) {
             liquids.extend(add_building(files, &placed, &mut built, &mut props)?);
         }
@@ -211,6 +222,14 @@ fn build_room(
         }
     }
     Ok(built)
+}
+
+fn cover_place(cover: Cover, buildings: &[Placed]) -> Result<Place, String> {
+    buildings
+        .iter()
+        .find(|placed| placed.file == cover.building)
+        .map(|placed| placed.place)
+        .ok_or_else(|| format!("building {} to cover does not stand there", cover.building))
 }
 
 /// Adds a building's surfaces and `props`, and returns its liquids.
@@ -505,6 +524,24 @@ mod tests {
             room_file(&mut room(&[pillar]), &none, limit - 1),
             Err(RoomFileError::TooLarge { .. })
         ));
+    }
+
+    #[test]
+    fn a_cover_stands_where_the_building_it_closes_does() {
+        let shaft = Placed {
+            file: 5,
+            place: Place::moved([10.0, 20.0, 30.0]),
+            prop_sets: vec![0],
+            min: [0.0; 3],
+            max: [40.0; 3],
+        };
+        let cover = |building| Cover { prop: 6, building };
+
+        assert_eq!(
+            cover_place(cover(5), std::slice::from_ref(&shaft)),
+            Ok(shaft.place)
+        );
+        assert!(cover_place(cover(7), &[shaft]).is_err());
     }
 
     #[test]

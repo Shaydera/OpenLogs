@@ -294,6 +294,39 @@ impl RoomBuilder {
         }
     }
 
+    /// Adds a model that units stand on: the app takes their heights from the room's surfaces, not
+    /// from its props.
+    pub fn add_floor_prop(&mut self, parts: &[PropPart], place: &Place) {
+        for part in parts {
+            let material = Material {
+                layers: vec![part.texture],
+                mix: Mix::Single,
+                look: part.look,
+                two_sided: part.two_sided,
+            };
+            let corner = |index: u32| {
+                let index = index as usize;
+                Corner {
+                    at: part.places[index],
+                    normal: part.normals[index],
+                    uvs: [part.uvs[index]; 4],
+                    color: PLAIN,
+                    weights: [0; 4],
+                }
+            };
+            let triangles: Vec<Triangle> = part
+                .triangles
+                .iter()
+                .map(|corners| Triangle {
+                    corners: corners.map(corner),
+                    material: 0,
+                })
+                .map(|triangle| triangle.placed(place))
+                .collect();
+            self.add_triangles(&triangles, &[material]);
+        }
+    }
+
     pub fn drop_small_props(&mut self, yards: f32) {
         for prop in &mut self.props {
             if let Some(instances) = &mut prop.mesh.instances {
@@ -915,6 +948,19 @@ mod tests {
         assert_eq!(meshes[0]["count"], 6);
         let color = meshes[0]["color"].as_u64().unwrap() as usize;
         assert_eq!(data[color..color + 3], [115, 179, 23]);
+    }
+
+    #[test]
+    fn a_floor_prop_is_a_surface_that_starts_where_it_stands() {
+        let mut room = builder();
+        room.add_floor_prop(&[barrel(4.0)], &Place::moved([1020.0, 490.0, FLOOR + 2.0]));
+
+        let [floor] = &meshes(&room)[..] else {
+            panic!("one mesh expected");
+        };
+        assert_eq!(floor["instances"], Value::Null);
+        assert_eq!(floor["textures"], Value::from(vec![8]));
+        assert_eq!(floor["origin"], Value::from(vec![20.0, -10.0, 2.0]));
     }
 
     #[test]

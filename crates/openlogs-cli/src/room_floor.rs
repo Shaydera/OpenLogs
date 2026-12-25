@@ -32,6 +32,30 @@ pub fn floor_triangles(cut_at: f32, triangles: &[Triangle]) -> Vec<Triangle> {
         .collect()
 }
 
+/// Water with its `squares` in log coordinates, as triangles that face up.
+pub fn water_triangles(squares: &[[[f32; 3]; 4]], material: usize) -> Vec<Triangle> {
+    squares
+        .iter()
+        .flat_map(|square| {
+            let [a, b, c, d] = square.map(|at| Corner {
+                at,
+                normal: [0.0, 0.0, 1.0],
+                uvs: [[0.0; 2]; 4],
+                color: [u8::MAX; 4],
+                weights: [0; 4],
+            });
+            [[a, b, c], [a, c, d]]
+        })
+        .map(|corners| {
+            let mut triangle = Triangle { corners, material };
+            if upward(&triangle) < 0.0 {
+                triangle.corners.swap(1, 2);
+            }
+            triangle
+        })
+        .collect()
+}
+
 /// The room's floor below `cut_at` from above with north at the top, and where it lies; `None`
 /// without triangles, which are in log coordinates.
 pub fn draw_floor(
@@ -389,6 +413,24 @@ mod tests {
         assert_eq!(color_at(&image, 0.25, 0.5), BLUE);
         assert_eq!(color_at(&image, 0.75, 0.5), RED);
     }
+
+    #[test]
+    fn water_covers_the_ground_below_it_but_not_what_stands_out() {
+        let bed = [square(0.0, 0.0, 0.0, 0), square(0.0, 10.0, 0.0, 0)].concat();
+        let platform = square(0.0, 0.0, 20.0, 0);
+        let lake = [[0.0, 0.0], [0.0, 20.0], [10.0, 20.0], [10.0, 0.0]].map(|[x, y]| [x, y, 10.0]);
+        let mut turned = lake;
+        turned.reverse();
+
+        for water in [lake, turned] {
+            let (_, image) =
+                draw(&[bed.clone(), platform.clone(), water_triangles(&[water], 1)].concat());
+
+            assert_eq!(color_at(&image, 0.25, 0.5), BLUE);
+            assert_eq!(color_at(&image, 0.75, 0.5), RED);
+        }
+    }
+
     #[test]
     fn two_layers_blend_by_the_corner_strength() {
         let mut floor = square(0.0, 0.0, 0.0, 0);

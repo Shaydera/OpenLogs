@@ -72,7 +72,7 @@ pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
 pub use place::Place;
 pub use prop_model::{PropModel, PropPart, prop_model};
 pub use raid_maps::{FOREVER_RAIDS, MapTile, RaidMapError, RaidMapTable, minimap_tiles, wdt_files};
-pub use raid_rooms::{MapFloor, RAID_ROOMS, RaidGame, RaidRoom};
+pub use raid_rooms::{Cover, MapFloor, RAID_ROOMS, RaidGame, RaidRoom};
 pub use specs::{ClassInfo, PrimaryStat, Role, SpecInfo, class, classes, spec, specs};
 pub use spell_classes::{SpellClasses, SpellClassesError};
 pub use spell_icons::{SpellIconError, SpellIconTable};
@@ -85,5 +85,5 @@ pub use talent_trees::{
 };
 pub use terrain::{GROUND_REPEATS, Ground, ground};
 pub use world_tile::{
-    Placed, TileFiles, has_big_alpha, placed_buildings, placed_props, tiles_around,
+    Placed, TileFiles, has_big_alpha, map_building, placed_buildings, placed_props, tiles_around,
 };
