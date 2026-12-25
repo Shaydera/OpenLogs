@@ -68,8 +68,9 @@ pub struct CreatureLook {
     /// Files of the textures the model leaves open, by their kind.
     pub textures: BTreeMap<u32, u32>,
     pub worn: Vec<WornItem>,
-    /// For one built like a player: the chosen part of each group.
-    chosen: Option<BTreeMap<u16, u16>>,
+    /// The chosen part of each group.
+    chosen: BTreeMap<u16, u16>,
+    built_like_a_player: bool,
 }
 
 /// Armour with a model of its own, fixed to an attachment point of the body.
@@ -84,18 +85,12 @@ impl CreatureLook {
     /// Whether the body part with this number is seen: hundreds name its group.
     pub fn shows(&self, part: u16) -> bool {
         let (group, choice) = (part / 100, part % 100);
-        match &self.chosen {
-            _ if part == 0 => true,
-            None => choice == 1,
-            Some(chosen) => {
-                let unchosen = match group {
-                    7 => 2,
-                    17 | 35 | 38..=41 | 43 => 0,
-                    _ => 1,
-                };
-                choice == chosen.get(&group).copied().unwrap_or(unchosen)
-            }
-        }
+        let unchosen = match group {
+            7 if self.built_like_a_player => 2,
+            17 | 35 | 38..=41 | 43 if self.built_like_a_player => 0,
+            _ => 1,
+        };
+        part == 0 || choice == self.chosen.get(&group).copied().unwrap_or(unchosen)
     }
 }
 
@@ -104,7 +99,11 @@ pub fn creature_looks<E: From<CreatureLookError>>(
     displays: &[u32],
     table: impl Fn(&str) -> Result<Vec<u8>, E>,
 ) -> Result<BTreeMap<u32, CreatureLook>, E> {
-    let rows = Displays::read(&table("CreatureDisplayInfo")?, &table("CreatureModelData")?)?;
+    let rows = Displays::read(
+        &table("CreatureDisplayInfo")?,
+        &table("CreatureModelData")?,
+        &table("CreatureDisplayInfoGeosetData")?,
+    )?;
     let mut wardrobe = None;
     let mut looks = BTreeMap::new();
     for &display in displays {
@@ -129,10 +128,12 @@ struct Displays {
     scales: HashMap<u32, String>,
     files: HashMap<u32, u32>,
     model_scales: HashMap<u32, String>,
+    /// The chosen part of each group.
+    parts: HashMap<u32, BTreeMap<u16, u16>>,
 }
 
 impl Displays {
-    fn read(displays: &[u8], models: &[u8]) -> Result<Self, CreatureLookError> {
+    fn read(displays: &[u8], models: &[u8], parts: &[u8]) -> Result<Self, CreatureLookError> {
         let columns = [
             "ID",
             "ModelID",
@@ -141,6 +142,14 @@ impl Displays {
             "TextureVariationFileDataID_1",
             "TextureVariationFileDataID_2",
         ];
+        let mut chosen: HashMap<u32, BTreeMap<u16, u16>> = HashMap::new();
+        for [display, index, part] in numbers(
+            parts,
+            ["CreatureDisplayInfoID", "GeosetIndex", "GeosetValue"],
+        )? {
+            let groups = chosen.entry(display).or_default();
+            groups.insert(index as u16 + 1, part as u16);
+        }
         Ok(Self {
             rows: numbers(displays, columns)?
                 .into_iter()
@@ -152,6 +161,7 @@ impl Displays {
                 .map(|[id, file]| (id, file))
                 .collect(),
             model_scales: non_empty_texts(models, "ID", "ModelScale")?,
+            parts: chosen,
         })
     }
 
@@ -169,7 +179,8 @@ impl Displays {
                 .filter(|(_, file)| *file != 0)
                 .collect(),
             worn: Vec::new(),
-            chosen: None,
+            chosen: self.parts.get(&display).cloned().unwrap_or_default(),
+            built_like_a_player: false,
         };
         Some((look, extra))
     }
@@ -366,7 +377,8 @@ impl Wardrobe {
                 }
             }
         }
-        look.chosen = Some(parts);
+        look.chosen = parts;
+        look.built_like_a_player = true;
 
         for (slot, side, attachment) in WORN {
             let Some((id, item)) = item(slot) else {

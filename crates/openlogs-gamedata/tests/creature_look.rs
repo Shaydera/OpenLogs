@@ -5,8 +5,11 @@ use openlogs_gamedata::{CreatureLook, CreatureLookError, WornItem, creature_look
 const DISPLAYS: &str = "\
 ID,ModelID,CreatureModelScale,ExtendedDisplayInfoID,TextureVariationFileDataID_0,TextureVariationFileDataID_1,TextureVariationFileDataID_2
 50,1,3,0,501,502,0
+55,1,1,0,501,0,0
 60,2,1,7,0,0,0
 ";
+const BODY_PARTS: &str =
+    "ID,GeosetIndex,GeosetValue,CreatureDisplayInfoID\n1,0,3,55\n2,2,0,55\n3,0,2,99\n";
 const MODELS: &str = "ID,FileDataID,ModelScale\n1,9001,1.5\n2,9002,1\n";
 
 /// The elf of display 60: hair 3, boots of kind 2, a helmet and two shoulders.
@@ -48,6 +51,7 @@ fn table(name: &str) -> Result<Vec<u8>, CreatureLookError> {
     let csv = match name {
         "CreatureDisplayInfo" => DISPLAYS,
         "CreatureModelData" => MODELS,
+        "CreatureDisplayInfoGeosetData" => BODY_PARTS,
         _ => wardrobe(name),
     };
     Ok(csv.as_bytes().to_vec())
@@ -71,6 +75,14 @@ fn a_plain_creature_has_its_own_textures() {
         [0, 101, 102, 1501].map(|part| look.shows(part)),
         [true, true, false, true]
     );
+}
+
+#[test]
+fn a_plain_creature_has_the_body_parts_its_display_picks() {
+    let look = look(55);
+
+    let shown = [0, 101, 103, 201, 202, 301].map(|part| look.shows(part));
+    assert_eq!(shown, [true, false, true, true, false, false]);
 }
 
 #[test]
