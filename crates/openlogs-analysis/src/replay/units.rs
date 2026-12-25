@@ -22,6 +22,7 @@ pub struct ReplayUnit {
     pub spec_icon: Option<String>,
     pub class_id: Option<u32>,
     pub owner: Option<ActorId>,
+    pub npc_id: Option<u32>,
     /// Adds of one name are numbered from 1 in the order they were first positioned.
     pub add_number: Option<u32>,
 }
@@ -65,6 +66,7 @@ impl Roster {
                     spec_icon: actor.shown_spec().map(|spec| spec.icon.to_string()),
                     class_id: actor.class(),
                     owner: actor.owner,
+                    npc_id: actor.npc_id(),
                     add_number: None,
                 }
             })

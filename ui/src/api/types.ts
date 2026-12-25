@@ -1232,6 +1232,8 @@ export interface ReplayUnit {
   specIcon: string | null;
   classId: number | null;
   owner: number | null;
+  /** Creature ID; `null` for players and pets. */
+  npcId: number | null;
   /** Adds of one name are numbered from 1 in the order they were first positioned. */
   addNumber: number | null;
 }

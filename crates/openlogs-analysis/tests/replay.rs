@@ -118,6 +118,7 @@ fn units_are_classified_and_adds_numbered_per_name() {
         spec_icon: None,
         class_id: None,
         owner: None,
+        npc_id: None,
         add_number: None,
     };
     assert_eq!(
@@ -129,12 +130,17 @@ fn units_are_classified_and_adds_numbered_per_name() {
                 class_id: Some(8),
                 ..unit(mage, "Ilvaren", UnitKind::Player)
             },
-            unit(boss, "Vexmora", UnitKind::Boss),
             ReplayUnit {
+                npc_id: Some(100),
+                ..unit(boss, "Vexmora", UnitKind::Boss)
+            },
+            ReplayUnit {
+                npc_id: Some(101),
                 add_number: Some(2),
                 ..unit(first_clutch, "Clutch", UnitKind::Add)
             },
             ReplayUnit {
+                npc_id: Some(101),
                 add_number: Some(1),
                 ..unit(second_clutch, "Clutch", UnitKind::Add)
             },

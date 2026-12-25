@@ -39,14 +39,6 @@ pub struct FilterOption {
     pub amount: i64,
 }
 
-fn npc_id(guid: &str) -> Option<u32> {
-    let mut parts = guid.split('-');
-    let kind = parts.next()?;
-    (kind == "Creature" || kind == "Vehicle")
-        .then(|| parts.nth(4)?.parse().ok())
-        .flatten()
-}
-
 struct VariantIndex<'a> {
     ids_by_name: HashMap<&'a str, Vec<SpellId>>,
     usage: HashMap<SpellId, SpellVariant>,
@@ -187,7 +179,7 @@ pub fn filter_options(
                     option.npc_id = option
                         .instances
                         .first()
-                        .and_then(|id| npc_id(&fight.actors.get(*id).guid));
+                        .and_then(|id| fight.actors.get(*id).npc_id());
                 }
                 OptionValue::Unit(UnitRef::Player(player)) => {
                     option.pets = pets

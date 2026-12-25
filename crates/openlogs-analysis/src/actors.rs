@@ -73,6 +73,14 @@ impl Actor {
         self.flags & REACTION_HOSTILE != 0
     }
 
+    pub fn npc_id(&self) -> Option<u32> {
+        let mut parts = self.guid.split('-');
+        let kind = parts.next()?;
+        (kind == "Creature" || kind == "Vehicle")
+            .then(|| parts.nth(4)?.parse().ok())
+            .flatten()
+    }
+
     /// Hostile on most of the lines it appeared on. Mechanics that turn the logging player
     /// against the raid log enemies as friendly for a few seconds.
     pub fn mostly_hostile(&self) -> bool {
