@@ -122,7 +122,7 @@ pub struct Attachment {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreaturePart {
     pub part: PropPart,
-    pub bones: Vec<[u8; 4]>,
+    pub bones: Vec<[u16; 4]>,
     pub weights: Vec<[u8; 4]>,
 }
 
@@ -222,7 +222,10 @@ impl CreatureModel {
             .map(|(part, origins)| CreaturePart {
                 part,
                 weights: fours(&origins, 12),
-                bones: fours(&origins, 16),
+                bones: fours(&origins, 16)
+                    .into_iter()
+                    .map(|bones| bones.map(u16::from))
+                    .collect(),
             })
             .collect())
     }

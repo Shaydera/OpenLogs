@@ -61,7 +61,7 @@ fn build(files: &GameFiles<impl Fetch>, look: &CreatureLook) -> Result<Figure, B
             .ok_or_else(|| format!("no attachment point {}", item.attachment))?;
         let worn = prop_model(&files.file(item.model)?)?;
         let textures = BTreeMap::from([(ITEM_TEXTURE, item.texture)]);
-        figure.wear(at, worn.parts_in(&files.file(worn.skin)?, &textures)?)?;
+        figure.wear(at, worn.parts_in(&files.file(worn.skin)?, &textures)?);
     }
     Ok(figure)
 }

@@ -1493,6 +1493,8 @@ export interface RaidRoomTable {
   masks: number[];
   /** By creature ID; missing in older exports. */
   models?: Record<string, RaidModel>;
+  /** By class ID; missing in older exports. */
+  players?: Record<string, RaidModel>;
 }
 
 export interface OverviewAbility extends AbilityRow {

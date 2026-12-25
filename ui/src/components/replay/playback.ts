@@ -27,7 +27,7 @@ export function groupBy<T>(items: T[], key: (item: T) => number): Map<number, T[
 export type Placement = { x: number; y: number; facing: number; stale: boolean; dead: boolean } | null;
 
 /** Index of the last element of the sorted `values` that is `<= t`; -1 when all are later. */
-export function lastAtOrBefore(values: number[], t: number): number {
+export function lastAtOrBefore(values: ArrayLike<number>, t: number): number {
   let lo = 0;
   let hi = values.length - 1;
   let found = -1;

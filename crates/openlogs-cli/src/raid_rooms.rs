@@ -4,10 +4,10 @@ use std::io;
 use std::path::Path;
 
 use openlogs_gamedata::{
-    BOSS_MODELS, Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, Place, Placed, PropPart,
-    RAID_ROOMS, RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building, ground,
-    ground_liquids, group_liquid, group_triangles, has_big_alpha, latest_build, map_building,
-    placed_buildings, placed_props, prop_model, tiles_around, wdt_files,
+    BOSS_MODELS, Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, PLAYER_MODELS, Place, Placed,
+    PropPart, RAID_ROOMS, RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building,
+    ground, ground_liquids, group_liquid, group_triangles, has_big_alpha, latest_build,
+    map_building, placed_buildings, placed_props, prop_model, tiles_around, wdt_files,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -24,7 +24,7 @@ const MB: usize = 1_000_000;
 const MAX_ROOM_BYTES: usize = 7 * MB;
 const MAX_ROOMS_BYTES: usize = 34 * MB;
 const MAX_MODEL_BYTES: usize = 3 * MB / 2;
-const MAX_MODELS_BYTES: usize = 12 * MB;
+const MAX_MODELS_BYTES: usize = 16 * MB;
 const TEXTURE_SIDES: [usize; 2] = [512, 256];
 const SMALL_PROP_YD: f32 = 1.0;
 
@@ -37,6 +37,8 @@ struct RoomIndex {
     masks: BTreeSet<u32>,
     /// Creature ID → the model it is shown as.
     models: BTreeMap<u32, ModelEntry>,
+    /// Class ID → the model its players are shown as.
+    players: BTreeMap<u32, ModelEntry>,
 }
 
 #[derive(Serialize)]
@@ -65,8 +67,8 @@ enum LoadError {
     Texture(#[from] TextureError),
 }
 
-/// Writes the files the 3D view loads from `raid-rooms/`: the boss rooms, the bosses and the
-/// textures of both.
+/// Writes the files the 3D view loads from `raid-rooms/`: the boss rooms, the figures of
+/// bosses and players, and the textures of both.
 pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     refuse_other_files(out_dir, INDEX_FILE)?;
     let mut builds = BTreeMap::new();
@@ -115,11 +117,14 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
         }
         println!("{} files skipped {skipped:?}", skipped.len());
 
-        let displays: BTreeSet<u32> = BOSS_MODELS
+        let mut displays: BTreeSet<u32> = BOSS_MODELS
             .iter()
             .filter(|boss| boss.game == *game)
             .map(|boss| boss.display)
             .collect();
+        if *game == RaidGame::Retail {
+            displays.extend(PLAYER_MODELS.iter().map(|player| player.display));
+        }
         for (display, built) in build_figures(files, &displays)? {
             for texture in built.figure.textures().into_keys() {
                 textures.add(texture, files, &mut skipped)?;
@@ -138,6 +143,7 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
         rooms: BTreeMap::new(),
         masks: BTreeSet::new(),
         models: BTreeMap::new(),
+        players: BTreeMap::new(),
     };
     for (room, built) in &mut rooms {
         let entry = RoomEntry {
@@ -185,12 +191,18 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     if model_bytes > MAX_MODELS_BYTES {
         return Err(format!("the figures need {model_bytes} of {MAX_MODELS_BYTES} bytes").into());
     }
+    let model_entry = |display: u32, scale: f32| ModelEntry {
+        file: figure_file_name(display),
+        scale: scale * figures[&display].scale,
+    };
     for boss in BOSS_MODELS {
-        let entry = ModelEntry {
-            file: figure_file_name(boss.display),
-            scale: boss.scale * figures[&boss.display].scale,
-        };
+        let entry = model_entry(boss.display, boss.scale);
         index.models.insert(boss.creature, entry);
+    }
+    for player in PLAYER_MODELS {
+        index
+            .players
+            .insert(player.class, model_entry(player.display, 1.0));
     }
 
     exported.append(&mut models);

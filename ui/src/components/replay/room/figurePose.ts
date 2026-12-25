@@ -1,15 +1,21 @@
+import { lastAtOrBefore } from '../playback';
 import type { BoneTrack, FigureModel } from './figureFile';
 import type { ClipPoint, Pose } from './motion';
 import type { RoomPoint } from './orbit';
 
 /** Numbers per bone in `bonePlaces`: the rows of a 3 × 4 matrix. */
 export const BONE_NUMBERS = 12;
-const TURN_STEPS = 32767;
+/** Corners name their bones by a byte. */
+const MAX_BONES = 256;
 
 /** Three numbers of the move, four of the turn and three of the scale. */
 const LOCAL_NUMBERS = 10;
 const LOCAL_START = { move: 0, turn: 3, scale: 7 };
 const AT_REST = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
+
+// Dozens of figures are posed for every picture, so nothing here makes arrays to throw away.
+const locals = new Float32Array(MAX_BONES * LOCAL_NUMBERS);
+const earlierLocals = new Float32Array(MAX_BONES * LOCAL_NUMBERS);
 
 export interface FigurePlace {
   at: RoomPoint;
@@ -22,16 +28,24 @@ export interface FigurePlace {
 /** What each bone does to the resting model's points to put them where the figure is. `loopMs` is the time of what goes on beside every movement. */
 export function bonePlaces(model: FigureModel, { now, before, share }: Pose, loopMs: number, place: FigurePlace): Float32Array<ArrayBuffer> {
   const { skeleton, loops } = model;
-  const locals = localsAt(model, now);
-  if (before) mix(localsAt(model, before), locals, share);
+  poseLocals(model, now, locals);
+  if (before) {
+    poseLocals(model, before, earlierLocals);
+    for (let bone = 0; bone < skeleton.length * LOCAL_NUMBERS; bone += LOCAL_NUMBERS) {
+      blend(earlierLocals, bone + LOCAL_START.move, locals, bone + LOCAL_START.move, share, locals, bone + LOCAL_START.move);
+      blendTurn(earlierLocals, bone + LOCAL_START.turn, locals, bone + LOCAL_START.turn, share, locals, bone + LOCAL_START.turn);
+      blend(earlierLocals, bone + LOCAL_START.scale, locals, bone + LOCAL_START.scale, share, locals, bone + LOCAL_START.scale);
+    }
+  }
   for (const { lengthMs, tracks } of loops) applyTracks(tracks, loopMs % lengthMs, locals);
 
   const root = rootOf(place);
   const rows = new Float32Array(skeleton.length * BONE_NUMBERS);
-  skeleton.forEach(({ parent, pivot }, bone) => {
-    const own = matrixAround(pivot, locals.subarray(bone * LOCAL_NUMBERS));
-    rows.set(product(parent === null ? root : rows.subarray(parent * BONE_NUMBERS), own), bone * BONE_NUMBERS);
-  });
+  for (let bone = 0; bone < skeleton.length; bone++) {
+    const { parent, pivot } = skeleton[bone];
+    if (parent === null) placeBone(root, 0, pivot, bone, rows);
+    else placeBone(rows, parent * BONE_NUMBERS, pivot, bone, rows);
+  }
   return rows;
 }
 
@@ -56,72 +70,64 @@ export function sizeOf(model: FigureModel): { height: number; halfWidth: number 
   return { height: reach[2], halfWidth: Math.min(reach[0], reach[1]) };
 }
 
-function localsAt({ skeleton, clips }: FigureModel, { movement, atMs }: ClipPoint): Float32Array {
-  const locals = new Float32Array(skeleton.length * LOCAL_NUMBERS);
-  for (let bone = 0; bone < skeleton.length; bone++) locals.set(AT_REST, bone * LOCAL_NUMBERS);
-  applyTracks(clips.find((clip) => clip.movement === movement)?.tracks ?? [], atMs, locals);
-  return locals;
+function poseLocals({ skeleton, clips }: FigureModel, { movement, atMs }: ClipPoint, into: Float32Array) {
+  for (let bone = 0; bone < skeleton.length; bone++) into.set(AT_REST, bone * LOCAL_NUMBERS);
+  const clip = clips.find((known) => known.movement === movement);
+  if (clip) applyTracks(clip.tracks, atMs, into);
 }
 
-function applyTracks(tracks: BoneTrack[], atMs: number, locals: Float32Array) {
+function applyTracks(tracks: BoneTrack[], atMs: number, into: Float32Array) {
   for (const { bone, kind, times, values } of tracks) {
-    let next = 0;
-    while (next < times.length && times[next] <= atMs) next++;
-    const [from, to] = [Math.max(next - 1, 0), Math.min(next, times.length - 1)];
-    const share = to > from ? (atMs - times[from]) / (times[to] - times[from]) : 0;
-    const width = kind === 'turn' ? 4 : 3;
-    const step = kind === 'turn' ? TURN_STEPS : 1;
+    const last = lastAtOrBefore(times, atMs);
+    const [from, to] = [Math.max(last, 0), Math.min(last + 1, times.length - 1)];
+    const share = to > from ? (atMs - times[from]) / (times[to] - times[from]) : 1;
     const start = bone * LOCAL_NUMBERS + LOCAL_START[kind];
-    for (let i = 0; i < width; i++) locals[start + i] = values[to * width + i] / step;
-    const earlier = Array.from({ length: width }, (_, i) => values[from * width + i] / step);
-    blend(earlier, locals.subarray(start, start + width), share);
+    if (kind === 'turn') blendTurn(values, from * 4, values, to * 4, share, into, start);
+    else blend(values, from * 3, values, to * 3, share, into, start);
   }
 }
 
-/** Moves `to` back towards `from`, of which `1 - share` stays. */
-function mix(from: Float32Array, to: Float32Array, share: number) {
-  for (let bone = 0; bone < from.length; bone += LOCAL_NUMBERS) {
-    for (const [start, width] of [[LOCAL_START.move, 3], [LOCAL_START.turn, 4], [LOCAL_START.scale, 3]]) {
-      blend(from.subarray(bone + start, bone + start + width), to.subarray(bone + start, bone + start + width), share);
-    }
-  }
+/** Writes three numbers: `share` of those of `to`, the rest of `from`. */
+function blend(from: ArrayLike<number>, fromAt: number, to: ArrayLike<number>, toAt: number, share: number, into: Float32Array, at: number) {
+  for (let i = 0; i < 3; i++) into[at + i] = from[fromAt + i] * (1 - share) + to[toAt + i] * share;
 }
 
-function blend(from: ArrayLike<number>, to: Float32Array, share: number) {
-  const isTurn = to.length === 4;
+/** Like `blend` for a quaternion in any unit, which it writes with length 1. */
+function blendTurn(from: ArrayLike<number>, fromAt: number, to: ArrayLike<number>, toAt: number, share: number, into: Float32Array, at: number) {
+  const [x0, y0, z0, w0] = [from[fromAt], from[fromAt + 1], from[fromAt + 2], from[fromAt + 3]];
+  const [x1, y1, z1, w1] = [to[toAt], to[toAt + 1], to[toAt + 2], to[toAt + 3]];
   // A turn and its negative are the same; the nearer one keeps the bone from going the long way round.
-  const sign = isTurn && from[0] * to[0] + from[1] * to[1] + from[2] * to[2] + from[3] * to[3] < 0 ? -1 : 1;
-  for (let i = 0; i < to.length; i++) to[i] = sign * from[i] * (1 - share) + to[i] * share;
-  if (!isTurn) return;
-  const length = Math.hypot(to[0], to[1], to[2], to[3]) || 1;
-  for (let i = 0; i < 4; i++) to[i] /= length;
+  const rest = x0 * x1 + y0 * y1 + z0 * z1 + w0 * w1 < 0 ? share - 1 : 1 - share;
+  const [x, y, z, w] = [x0 * rest + x1 * share, y0 * rest + y1 * share, z0 * rest + z1 * share, w0 * rest + w1 * share];
+  const length = Math.sqrt(x * x + y * y + z * z + w * w) || 1;
+  into[at] = x / length;
+  into[at + 1] = y / length;
+  into[at + 2] = z / length;
+  into[at + 3] = w / length;
 }
 
-function matrixAround(pivot: RoomPoint, local: Float32Array): number[] {
-  const [mx, my, mz, x, y, z, w, ...scale] = local;
-  const turn = [
-    [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-    [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-    [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
-  ];
-  const moved = [mx, my, mz];
-  return turn.flatMap((row, axis) => {
-    const [a, b, c] = row.map((value, column) => value * scale[column]);
-    return [a, b, c, pivot[axis] + moved[axis] - a * pivot[0] - b * pivot[1] - c * pivot[2]];
-  });
+/** Writes the matrix of `bone`, which moves by its `locals` around its pivot, on top of its parent's in `parents`. */
+function placeBone(parents: ArrayLike<number>, parentAt: number, [px, py, pz]: RoomPoint, bone: number, rows: Float32Array) {
+  const local = bone * LOCAL_NUMBERS;
+  const [x, y, z, w] = [locals[local + 3], locals[local + 4], locals[local + 5], locals[local + 6]];
+  const [sx, sy, sz] = [locals[local + 7], locals[local + 8], locals[local + 9]];
+  const [a0, a1, a2] = [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y - z * w) * sy, 2 * (x * z + y * w) * sz];
+  const [b0, b1, b2] = [2 * (x * y + z * w) * sx, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z - x * w) * sz];
+  const [c0, c1, c2] = [2 * (x * z - y * w) * sx, 2 * (y * z + x * w) * sy, (1 - 2 * (x * x + y * y)) * sz];
+  const a3 = px + locals[local] - a0 * px - a1 * py - a2 * pz;
+  const b3 = py + locals[local + 1] - b0 * px - b1 * py - b2 * pz;
+  const c3 = pz + locals[local + 2] - c0 * px - c1 * py - c2 * pz;
+  const at = bone * BONE_NUMBERS;
+  for (let row = 0; row < BONE_NUMBERS; row += 4) {
+    const [u, v, t] = [parents[parentAt + row], parents[parentAt + row + 1], parents[parentAt + row + 2]];
+    rows[at + row] = u * a0 + v * b0 + t * c0;
+    rows[at + row + 1] = u * a1 + v * b1 + t * c1;
+    rows[at + row + 2] = u * a2 + v * b2 + t * c2;
+    rows[at + row + 3] = u * a3 + v * b3 + t * c3 + parents[parentAt + row + 3];
+  }
 }
 
 function rootOf({ at, facing, scale }: FigurePlace): number[] {
   const [north, west] = [Math.cos(facing) * scale, Math.sin(facing) * scale];
   return [north, -west, 0, at[0], west, north, 0, at[1], 0, 0, scale, at[2]];
-}
-
-function product(a: ArrayLike<number>, b: ArrayLike<number>): number[] {
-  const rows: number[] = [];
-  for (let row = 0; row < 12; row += 4) {
-    for (let column = 0; column < 4; column++) {
-      rows.push(a[row] * b[column] + a[row + 1] * b[column + 4] + a[row + 2] * b[column + 8] + (column === 3 ? a[row + 3] : 0));
-    }
-  }
-  return rows;
 }
