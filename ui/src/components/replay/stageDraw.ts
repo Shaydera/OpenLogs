@@ -98,6 +98,8 @@ function unitIcon(unit: ReplayUnit, encounterId: number): IconRef | null {
   return null;
 }
 
+const byActorOf = (units: StageUnit[]) => new Map(units.map((stage) => [stage.unit.actor, stage]));
+
 /** The bundle's per-unit lookups and its floor, built once so the stage does not scan the whole bundle every frame. */
 export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMaps: RaidMapTable | null = null): StageIndex {
   const tracks = new Map(data.tracks.map((track) => [track.actor, track]));
@@ -128,7 +130,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
   }
   return {
     units,
-    byActor: new Map(units.map((stage) => [stage.unit.actor, stage])),
+    byActor: byActorOf(units),
     worldMarkers: data.worldMarkers,
     bounds: stageBounds(data),
     stageMap: stageMap(data, mapArt, raidMaps),
@@ -142,6 +144,8 @@ export function placeUnit(stage: StageUnit, t: number) {
 
 /** `index` for a stage that shows all floors at once. */
 export const onEveryFloor = (index: StageIndex): StageIndex => ({ ...index, stageMap: { ...index.stageMap, uiMapId: null } });
+
+export const withUnits = (index: StageIndex, units: StageUnit[]): StageIndex => ({ ...index, units, byActor: byActorOf(units) });
 
 /** Whether `stage` is at `t` on a known floor other than the one the stage shows, and so is not drawn. */
 export function onOtherFloor(index: StageIndex, stage: StageUnit, t: number): boolean {

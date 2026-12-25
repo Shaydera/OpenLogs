@@ -132,7 +132,6 @@ function mountStage(
   const ctx = canvas.getContext('2d');
   const root = document.documentElement;
   const map = flatCamera(index.stageMap.frame ?? index.bounds);
-  const roomIndex = onEveryFloor(index);
   const sinceKill = killEnd(data.durationMs);
   let openRoom: OpenRoom | null = null;
   let roomLoading = false;
@@ -151,7 +150,7 @@ function mountStage(
     dirty = true;
   };
   const camera = (): StageCamera => openRoom?.camera ?? map;
-  const shown = (): StageIndex => (openRoom ? roomIndex : index);
+  const shown = (): StageIndex => (openRoom ? onEveryFloor(openRoom.index) : index);
 
   const resize = (width: number, height: number): boolean => {
     const ratio = window.devicePixelRatio || 1;
@@ -170,7 +169,7 @@ function mountStage(
   /** The view at `now`, centred on the selected unit while following it, and held while that unit is on another floor. */
   const viewAt = (now: number): StageView => {
     const { selected, follow } = useApp.getState().replay;
-    const followed = follow && selected !== null ? index.byActor.get(selected) : undefined;
+    const followed = follow && selected !== null ? shown().byActor.get(selected) : undefined;
     const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
     if (at) camera().centre(followed, at, now);
     return camera().view(now);
@@ -228,7 +227,7 @@ function mountStage(
     ctx.clearRect(0, 0, w, h);
     const fallenForMs = sinceKill({ now, playing: replay.playing, kill: picks.isKill.current }, performance.now());
     if (openRoom) {
-      openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(roomIndex, now, replay.filters), fallenForMs });
+      openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(shown(), now, replay.filters), fallenForMs });
       if (fallenForMs !== null && fallenForMs < openRoom.longestFallMs) dirty = true;
     } else drawFlatGround(ctx, { cam, w, h, colors, layers: replay.layers, mapImages });
     plates = drawStage(ctx, {

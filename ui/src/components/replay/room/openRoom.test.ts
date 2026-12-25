@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayDeath } from '../../../api/types';
 import { bossFixture } from '../../../test/bossFixture';
 import { replayFixture } from '../../../test/replayFixture';
-import { indexStage, placeUnit } from '../stageDraw';
+import { type StageIndex, indexStage, placeUnit } from '../stageDraw';
 import { type RoomFrame, type RoomOptions, openRoom } from './openRoom';
 import type { RoomScene } from './roomScene';
 
@@ -111,6 +111,18 @@ describe('the bosses of a room', () => {
     for (const t of [500, 500, 500, 700]) room.render(frameAt(t));
 
     expect(scene.render).toHaveBeenCalledTimes(2);
+  });
+
+  it('lie there for a while after a fall that takes long', async () => {
+    const died = { actor: BOSS, t: 900, until: null } as ReplayDeath;
+    const logged = { actor: BOSS, t: [0, 900], x: [100, 100], y: [200, 200], facing: [0, 0], map: [0, 0] };
+    const dying = indexStage({ ...replayFixture, deaths: [died], tracks: [logged], health: [] }, null);
+    const room = await open({ index: dying });
+    await vi.waitFor(() => expect(room.bodyOf(BOSS)).not.toBeNull());
+    const isThere = (shown: StageIndex, t: number) => placeUnit(shown.byActor.get(BOSS)!, t) !== null;
+
+    expect([5900, 5901].map((t) => isThere(dying, t))).toEqual([true, false]);
+    expect([5901, 8900, 8901].map((t) => isThere(room.index, t))).toEqual([true, true, false]);
   });
 
   it('fall at the end of a kill only if they were about to die', async () => {

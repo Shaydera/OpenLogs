@@ -1,6 +1,6 @@
 import type { RaidBossModel, RaidRoom } from '../../../api/types';
 import type { StageCamera } from '../stageCamera';
-import type { DrawPlates, ShownUnit, StageIndex } from '../stageDraw';
+import { type DrawPlates, type ShownUnit, type StageIndex, withUnits } from '../stageDraw';
 import { floorMap } from './floorMap';
 import { nameplates } from './nameplates';
 import { roomBosses } from './roomBosses';
@@ -36,6 +36,8 @@ export interface OpenRoom {
   /** What `render` draws on; each opened room has its own. */
   canvas: HTMLCanvasElement;
   camera: StageCamera;
+  /** The index it was opened with, but each boss stays until its model has fallen. */
+  readonly index: StageIndex;
   /** Whether parts of the room are still on their way. */
   readonly loading: boolean;
   render(frame: RoomFrame): void;
@@ -65,18 +67,25 @@ export async function openRoom({ room, masks, models, index, onChange, onLost, s
     drawn = '';
     onChange();
   };
+  let shownIndex = index;
   const bosses = roomBosses({
     units: index.units,
     models,
     signal,
     addModel: (actor, model) => scene.addModel(actor, model),
-    onLoaded: redraw,
+    onLoaded() {
+      shownIndex = withUnits(index, index.units.map((stage) => ({ ...stage, goneAfterMs: bosses.goneAfterMs(stage) })));
+      redraw();
+    },
   });
   const camera = roomCamera(room, index, floorMap(meshes, room.radius), bosses.bodyOf);
   const scene = roomScene(canvas, { meshes, masks: new Set(masks), level: camera.level, onChange: redraw, onLost });
   return {
     canvas,
     camera,
+    get index() {
+      return shownIndex;
+    },
     get loading() {
       return scene.loading;
     },

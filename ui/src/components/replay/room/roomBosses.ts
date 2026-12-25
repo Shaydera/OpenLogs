@@ -1,4 +1,5 @@
 import type { RaidBossModel } from '../../../api/types';
+import { NPC_GONE_MS } from '../playback';
 import type { ShownUnit, StageUnit } from '../stageDraw';
 import { type BossModel, readBoss } from './bossFile';
 import { bonePlaces, sizeOf } from './bossPose';
@@ -21,12 +22,15 @@ interface Boss {
   /** Whether it lies dead once a kill has ended. */
   diesInKill: boolean;
   fallMs: number;
+  goneAfterMs: number;
 }
 
 export interface RoomBosses {
   /** `null` for a unit that has no model, or none yet. */
   bodyOf(actor: number): Body | null;
   readonly longestFallMs: number;
+  /** From when `stage` is not shown any more. */
+  goneAfterMs(stage: StageUnit): number;
   shown(units: ShownUnit[], t: number, fallenForMs: number | null, placeOf: (unit: ShownUnit) => RoomPoint): ShownBoss[];
 }
 
@@ -69,6 +73,7 @@ export function roomBosses({ units, models, signal, addModel, onLoaded }: RoomBo
     get longestFallMs() {
       return Math.max(0, ...[...bosses.values()].map(({ diesInKill, fallMs }) => (diesInKill ? fallMs : 0)));
     },
+    goneAfterMs: (stage) => bosses.get(stage.unit.actor)?.goneAfterMs ?? stage.goneAfterMs,
     shown: (shownUnits, t, fallenForMs, placeOf) =>
       shownUnits.flatMap((unit) => {
         const { actor } = unit.stage.unit;
@@ -86,12 +91,16 @@ function bossOf(stage: StageUnit, model: BossModel, listedScale: number): Boss {
   const { height, halfWidth } = sizeOf(model);
   const scale = Math.max(listedScale, MIN_HEIGHT_YD / height);
   const heightYd = height * scale;
+  const fallMs = model.clips.find(({ movement }) => movement === 'death')?.lengthMs ?? 0;
+  const lastDeath = stage.deaths.at(-1);
+  const staysDead = lastDeath?.until === null;
   return {
     model,
     scale,
     body: { heightYd, halfWidthYd: Math.min(halfWidth * scale, heightYd * MAX_WIDTH_SHARE) },
     poseAt: motionOf(stage.track, stage.deaths, model.clips, scale),
-    diesInKill: stage.deaths.at(-1)?.until === null || fallsAtTheEnd(stage),
-    fallMs: model.clips.find(({ movement }) => movement === 'death')?.lengthMs ?? 0,
+    diesInKill: staysDead || fallsAtTheEnd(stage),
+    fallMs,
+    goneAfterMs: staysDead ? Math.max(stage.goneAfterMs, lastDeath.t + fallMs + NPC_GONE_MS) : stage.goneAfterMs,
   };
 }

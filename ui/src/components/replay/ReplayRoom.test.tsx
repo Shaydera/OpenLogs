@@ -28,7 +28,7 @@ vi.mock('./room/openRoom', () => ({ openRoom }));
 const W = 640;
 const H = 480;
 const inRoom: ReplayData = { ...replayFixture, instanceId: RAID };
-const aRoom = () => ({ canvas: document.createElement('canvas'), camera: flatCamera(null), render: vi.fn<OpenRoom['render']>(), loading: false, bodyOf: () => null, longestFallMs: 0, drawPlates: () => ({ hit: () => null }), dispose: vi.fn() });
+const aRoom = () => ({ canvas: document.createElement('canvas'), camera: flatCamera(null), index: indexStage(replayFixture, null), render: vi.fn<OpenRoom['render']>(), loading: false, bodyOf: () => null, longestFallMs: 0, drawPlates: () => ({ hit: () => null }), dispose: vi.fn() });
 const button = (name: string) => screen.getByRole('button', { name });
 const show = (data: ReplayData) => act(() => useApp.setState({ replayData: data }));
 
@@ -113,7 +113,7 @@ describe('the 3D replay', () => {
     };
     const enter = async (plateHit: () => number | null = () => null) => {
       const room = { ...aRoom(), camera: flatCamera(frame), drawPlates: () => ({ hit: plateHit }) };
-      openRoom.mockResolvedValue(room);
+      openRoom.mockImplementation(async ({ index }) => ({ ...room, index }));
       render(<ReplayTab />);
       await userEvent.click(button('3D'));
       await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
