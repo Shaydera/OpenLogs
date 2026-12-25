@@ -1234,7 +1234,7 @@ export interface ReplayUnit {
   owner: number | null;
   /** Creature ID; `null` for players and pets. */
   npcId: number | null;
-  /** Adds of one name are numbered from 1 in the order they were first positioned. */
+  /** The visible adds of one name are numbered from 1 in the order they were first positioned. */
   addNumber: number | null;
   /** An invisible helper that only casts for a boss; its position is where its effects start. */
   unseen: boolean;

@@ -198,6 +198,29 @@ fn an_add_nobody_attacks_that_only_casts_from_one_place_is_unseen() {
 }
 
 #[test]
+fn unseen_helpers_take_no_number_from_the_adds_of_their_name() {
+    let mut b = FightBuilder::new(60_000);
+    let mage = b.player("Player-1", "Ilvaren", 62);
+    let boss = boss(&mut b);
+    let helper = b.unit("Creature-0-1-1-1-101-0000000001", "Rattle", HOSTILE_FLAGS);
+    let add = b.unit("Creature-0-1-1-1-102-0000000002", "Rattle", HOSTILE_FLAGS);
+    let (bolt, venom) = (b.spell(116, "Frostbolt"), b.spell(900_001, "Venom"));
+    b.push(1_000, helper, mage, venom, EventKind::CastSuccess)
+        .position(1_000, helper, 5.0, 5.0)
+        .hit(1_000, mage, boss, bolt, 50_000, (950_000, 1_000_000))
+        .hit(2_000, mage, add, bolt, 1_000, (99_000, 100_000))
+        .position(2_000, add, 1.0, 0.0);
+
+    let replay = replay_of(&b.build());
+
+    let number = |actor| {
+        let unit = replay.units.iter().find(|unit| unit.actor == actor);
+        unit.unwrap().add_number
+    };
+    assert_eq!((number(helper), number(add)), (None, Some(1)));
+}
+
+#[test]
 fn health_is_thinned_to_100_ms_but_keeps_the_last_sample_before_death() {
     let mut b = FightBuilder::new(60_000);
     let mage = b.player("Player-1", "Ilvaren", 62);

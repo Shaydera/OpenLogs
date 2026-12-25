@@ -23,7 +23,7 @@ pub struct ReplayUnit {
     pub class_id: Option<u32>,
     pub owner: Option<ActorId>,
     pub npc_id: Option<u32>,
-    /// Adds of one name are numbered from 1 in the order they were first positioned.
+    /// The visible adds of one name are numbered from 1 in the order they were first positioned.
     pub add_number: Option<u32>,
     /// An invisible helper that only casts for a boss; its position is where its effects start.
     pub unseen: bool,
@@ -74,8 +74,8 @@ impl Roster {
                 }
             })
             .collect();
-        number_adds(&mut units, &first_seen);
         mark_unseen(fight, &mut units);
+        number_adds(&mut units, &first_seen);
         let mut kinds = vec![None; fight.actors.len() + 1];
         for unit in &units {
             kinds[unit.actor as usize] = Some(unit.kind);
@@ -112,7 +112,7 @@ fn killed_before_pull(fight: &Fight) -> HashSet<ActorId> {
 fn number_adds(units: &mut [ReplayUnit], first_seen: &HashMap<ActorId, usize>) {
     let mut adds: Vec<&mut ReplayUnit> = units
         .iter_mut()
-        .filter(|unit| unit.kind == UnitKind::Add)
+        .filter(|unit| unit.kind == UnitKind::Add && !unit.unseen)
         .collect();
     adds.sort_by_key(|unit| first_seen.get(&unit.actor).copied());
     let mut per_name: HashMap<String, u32> = HashMap::new();
