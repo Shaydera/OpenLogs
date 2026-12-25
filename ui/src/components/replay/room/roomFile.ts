@@ -1,3 +1,5 @@
+import { raidRoomUrl } from '../../../gameData';
+
 export type RoomMix = 'single' | 'overlay' | 'weights' | 'ground';
 export type RoomLook = 'solid' | 'cutOut' | 'blend' | 'glow' | 'liquid';
 
@@ -34,7 +36,7 @@ export const WEIGHT_MAP_SIDE = 64;
 type SameInFile = Pick<RoomMesh, 'origin' | 'size' | 'textures' | 'mix' | 'look' | 'twoSided' | 'strength'>;
 
 /** Offsets are in bytes from the start of the data. */
-interface MeshHeader extends SameInFile {
+export interface MeshHeader extends SameInFile {
   vertices: number;
   position: number;
   normal: number;
@@ -49,16 +51,27 @@ interface MeshHeader extends SameInFile {
   instanceCount: number;
 }
 
-export function unzip(zipped: ArrayBuffer): Promise<ArrayBuffer> {
-  return new Response(new Blob([zipped]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+/** Downloads and unzips a file that `openlogs-cli export-raid-rooms` wrote. */
+export async function loadPacked(file: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const response = await fetch(raidRoomUrl(file), { signal });
+  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+  const zipped = await response.blob();
+  return new Response(zipped.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 }
 
-/** Reads an unzipped room file as `openlogs-cli export-raid-rooms` writes it. */
-export function readRoom(bytes: ArrayBuffer): RoomMesh[] {
+/** The header of an unzipped file that `openlogs-cli export-raid-rooms` wrote, and where its data starts. */
+export function readPacked<Header>(bytes: ArrayBuffer): { header: Header; data: number } {
   const headerLength = new DataView(bytes).getUint32(0, true);
-  const { meshes } = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, headerLength))) as { meshes: MeshHeader[] };
-  const data = 4 + headerLength;
-  return meshes.map(({ origin, size, textures, mix, look, twoSided, strength, vertices, ...at }) => ({
+  return { header: JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 4, headerLength))), data: 4 + headerLength };
+}
+
+export function readRoom(bytes: ArrayBuffer): RoomMesh[] {
+  const { header, data } = readPacked<{ meshes: MeshHeader[] }>(bytes);
+  return header.meshes.map((mesh) => readMesh(bytes, data, mesh));
+}
+
+export function readMesh(bytes: ArrayBuffer, data: number, { origin, size, textures, mix, look, twoSided, strength, vertices, ...at }: MeshHeader): RoomMesh {
+  return {
     origin,
     size,
     textures,
@@ -74,5 +87,5 @@ export function readRoom(bytes: ArrayBuffer): RoomMesh[] {
     weightMap: at.weightMap === null ? null : new Uint8Array(bytes, data + at.weightMap, WEIGHT_MAP_SIDE * WEIGHT_MAP_SIDE * 4),
     indices: at.wide ? new Uint32Array(bytes, data + at.indices, at.count) : new Uint16Array(bytes, data + at.indices, at.count),
     instances: at.instances === null ? null : new Float32Array(bytes, data + at.instances, at.instanceCount * 12),
-  }));
+  };
 }

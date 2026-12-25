@@ -1476,6 +1476,12 @@ export interface RaidRoom {
   radius: number;
 }
 
+export interface RaidBossModel {
+  file: string;
+  /** Yards per yard of the model. */
+  scale: number;
+}
+
 export interface RaidRoomTable {
   /** By game. */
   builds: Record<string, string>;
@@ -1483,6 +1489,8 @@ export interface RaidRoomTable {
   rooms: Record<string, RaidRoom>;
   /** Textures whose transparency is an image of its own. */
   masks: number[];
+  /** By creature ID; missing in older exports. */
+  models?: Record<string, RaidBossModel>;
 }
 
 export interface OverviewAbility extends AbilityRow {

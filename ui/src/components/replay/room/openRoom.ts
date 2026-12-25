@@ -1,16 +1,18 @@
-import type { RaidRoom } from '../../../api/types';
-import { raidRoomUrl } from '../../../gameData';
+import type { RaidBossModel, RaidRoom } from '../../../api/types';
 import type { StageCamera } from '../stageCamera';
-import type { DrawPlates, StageIndex } from '../stageDraw';
+import type { DrawPlates, ShownUnit, StageIndex } from '../stageDraw';
 import { floorMap } from './floorMap';
 import { nameplates } from './nameplates';
-import { readRoom, unzip } from './roomFile';
+import { roomBosses } from './roomBosses';
+import { loadPacked, readRoom } from './roomFile';
 import { roomScene } from './roomScene';
-import { roomCamera } from './roomView';
+import { type Body, roomCamera } from './roomView';
 
 export interface RoomOptions {
   room: RaidRoom;
   masks: number[];
+  /** By creature ID. */
+  models: Record<string, RaidBossModel>;
   index: StageIndex;
   /** More of the room can be drawn. */
   onChange(): void;
@@ -19,13 +21,28 @@ export interface RoomOptions {
   signal: AbortSignal;
 }
 
+export interface RoomFrame {
+  w: number;
+  h: number;
+  ratio: number;
+  t: number;
+  /** The bosses among them are drawn as their models. */
+  units: ShownUnit[];
+  /** How long ago the shown kill ended, else `null`. */
+  fallenForMs: number | null;
+}
+
 export interface OpenRoom {
   /** What `render` draws on; each opened room has its own. */
   canvas: HTMLCanvasElement;
   camera: StageCamera;
   /** Whether parts of the room are still on their way. */
   readonly loading: boolean;
-  render(w: number, h: number, ratio: number): void;
+  render(frame: RoomFrame): void;
+  /** `null` for a unit that is not shown as a model. */
+  bodyOf(actor: number): Body | null;
+  /** For how long after the end of a kill something moves. */
+  readonly longestFallMs: number;
   drawPlates: DrawPlates;
   dispose(): void;
 }
@@ -37,20 +54,25 @@ function canDraw(): boolean {
 }
 
 /** Loads a boss room. Rejects when that is not possible on this machine, the download fails or `signal` aborts it. */
-export async function openRoom({ room, masks, index, onChange, onLost, signal }: RoomOptions): Promise<OpenRoom> {
+export async function openRoom({ room, masks, models, index, onChange, onLost, signal }: RoomOptions): Promise<OpenRoom> {
   if (!canDraw()) throw new Error('WebGL 2 is not available');
-  const response = await fetch(raidRoomUrl(room.file), { signal });
-  if (!response.ok) throw new Error(`${room.file}: HTTP ${response.status}`);
-  const meshes = readRoom(await unzip(await response.arrayBuffer()));
+  const meshes = readRoom(await loadPacked(room.file, signal));
   signal.throwIfAborted();
 
-  const camera = roomCamera(room, index, floorMap(meshes, room.radius));
   const canvas = document.createElement('canvas');
   let drawn = '';
   const redraw = () => {
     drawn = '';
     onChange();
   };
+  const bosses = roomBosses({
+    units: index.units,
+    models,
+    signal,
+    addModel: (actor, model) => scene.addModel(actor, model),
+    onLoaded: redraw,
+  });
+  const camera = roomCamera(room, index, floorMap(meshes, room.radius), bosses.bodyOf);
   const scene = roomScene(canvas, { meshes, masks: new Set(masks), level: camera.level, onChange: redraw, onLost });
   return {
     canvas,
@@ -58,12 +80,20 @@ export async function openRoom({ room, masks, index, onChange, onLost, signal }:
     get loading() {
       return scene.loading;
     },
-    render(w, h, ratio) {
-      // The room itself never moves, so only another view of it needs drawing.
-      const wanted = JSON.stringify([camera.orbit, w, h, ratio]);
+    render({ w, h, ratio, t, units, fallenForMs: sinceKillMs }) {
+      const fallenForMs = sinceKillMs && Math.min(sinceKillMs, bosses.longestFallMs);
+      const shown = units.filter(({ stage }) => bosses.bodyOf(stage.unit.actor));
+      // Only bosses ever move in the room, so without one of them only another view needs drawing.
+      const moment = shown.length > 0 && [t, `${fallenForMs}`, shown.map(({ stage }) => stage.unit.actor)];
+      const wanted = JSON.stringify([camera.orbit, w, h, ratio, moment]);
       if (wanted === drawn) return;
       drawn = wanted;
-      scene.render(camera.orbit, w, h, ratio);
+      const bodies = bosses.shown(shown, t, fallenForMs, (unit) => camera.placeOf(unit, t));
+      scene.render(camera.orbit, bodies, w, h, ratio);
+    },
+    bodyOf: bosses.bodyOf,
+    get longestFallMs() {
+      return bosses.longestFallMs;
     },
     drawPlates: nameplates(),
     dispose: scene.dispose,

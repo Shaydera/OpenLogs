@@ -10,6 +10,8 @@ export interface StageSpot {
   depth: number;
   /** Where a unit whose icon floats above it stands; `null` on the flat map. */
   foot: { x: number; y: number; ring: StageCircle | null } | null;
+  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line from its foot to its head. */
+  body: { head: { x: number; y: number }; halfWidth: number } | null;
 }
 
 export type ScreenBox = { left: number; right: number; top: number; bottom: number };
@@ -52,7 +54,7 @@ export interface StageView {
 export function flatView(cam: Camera, w: number, h: number): StageView {
   const spot = (worldX: number, worldY: number): StageSpot => {
     const [x, y] = toScreen(cam, worldX, worldY, w, h);
-    return { x, y, depth: 0, foot: null };
+    return { x, y, depth: 0, foot: null, body: null };
   };
   return {
     w,

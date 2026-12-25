@@ -90,6 +90,7 @@ export function ReplayTab({ compact = false, rangePanel }: { compact?: boolean; 
 function ReplayPanel({ data, compact, rangePanel }: { data: ReplayData; compact: boolean; rangePanel: ReactNode }) {
   const range = useApp((s) => s.range);
   const overview = useApp((s) => s.overview);
+  const kill = useApp(({ view, log }) => view.kind === 'fight' && log?.fights.find(({ index }) => index === view.fightIndex)?.outcome === 'kill');
   const setReplayTime = useApp((s) => s.setReplayTime);
   const toggleReplayPlay = useApp((s) => s.toggleReplayPlay);
   const [highlight, setHighlight] = useState<number[] | null>(null);
@@ -144,7 +145,7 @@ function ReplayPanel({ data, compact, rangePanel }: { data: ReplayData; compact:
         onKeyDown={onKey}
       >
         <div className="replay-plot" ref={plot}>
-          <ReplayStage data={data} highlight={highlight} selectedEffect={selectedEffect} view={view} />
+          <ReplayStage data={data} highlight={highlight} selectedEffect={selectedEffect} view={view} kill={kill} />
           {fit && (
             <div className="hud-layout">
               <Meter hud={hud} bounds={{ startMs, endMs: limitMs }} defaultCollapsed={compact} />

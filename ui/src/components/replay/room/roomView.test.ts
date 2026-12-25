@@ -3,7 +3,7 @@ import type { ReplayTrack } from '../../../api/types';
 import { replayFixture } from '../../../test/replayFixture';
 import { indexStage } from '../stageDraw';
 import type { FloorMap } from './floorMap';
-import { roomCamera } from './roomView';
+import { type Body, roomCamera } from './roomView';
 
 const W = 1200;
 const H = 700;
@@ -11,9 +11,9 @@ const room = { file: '', raid: 0, centre: [100, 200] as [number, number], floor:
 const flat: FloorMap = { heightAt: () => 0 };
 const track = (actor: number, x: number, y: number): ReplayTrack => ({ actor, t: [0, 1000], x: [x, x], y: [y, y], facing: [0, 0], map: [1, 1] });
 
-function camera(floor: FloorMap = flat) {
+function camera(floor: FloorMap = flat, bodyOf = (_: number): Body | null => null) {
   const tracks = [track(1, 100, 200), track(2, 110, 205)];
-  const opened = roomCamera(room, indexStage({ ...replayFixture, tracks }, null), floor);
+  const opened = roomCamera(room, indexStage({ ...replayFixture, tracks }, null), floor, bodyOf);
   opened.resize(W, H);
   return opened;
 }
@@ -64,6 +64,31 @@ describe('roomCamera', () => {
 
     expect(Math.abs((spot?.foot?.x ?? NaN) - (spot?.x ?? NaN))).toBeLessThan(5);
     expect(spot?.y).toBeLessThan(spot?.foot?.y ?? NaN);
+  });
+
+  it('a tall boss keeps its name near the floor, a small one above its head', () => {
+    const [stage] = indexStage(replayFixture, null).units;
+    const spotOf = (heightYd: number) => camera(flat, () => ({ heightYd, halfWidthYd: 3 })).view(0).unit(stage, { x: 100, y: 200 })!;
+
+    expect(spotOf(40).y).toBe(spotOf(15).y);
+    expect(spotOf(40).body!.head.y).toBeLessThan(spotOf(15).body!.head.y);
+    expect(spotOf(6).y).toBeGreaterThan(spotOf(15).y);
+    expect(spotOf(6).body!.head.y).toBe(spotOf(6).y);
+  });
+
+  it('the name of a tall boss slides down its body when the viewer comes close', () => {
+    const [stage] = indexStage(replayFixture, null).units;
+    const near = camera(flat, () => ({ heightYd: 40, halfWidthYd: 3 }));
+    near.centre(stage, { x: 100, y: 200 }, 0);
+    let previous = near.view(0).unit(stage, { x: 100, y: 200 })!.y;
+    while (near.zoom(1.1, { x: W / 2, y: H / 2 })) {
+      const spot = near.view(0).unit(stage, { x: 100, y: 200 });
+
+      expect(spot?.y).toBeGreaterThan(40);
+      expect(spot?.y).toBeLessThan(spot!.foot!.y);
+      expect(Math.abs(spot!.y - previous)).toBeLessThan(80);
+      previous = spot!.y;
+    }
   });
 
   it('a spot behind the viewer is nowhere', () => {
