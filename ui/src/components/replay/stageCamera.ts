@@ -7,13 +7,14 @@ export type DragButton = 'main' | 'secondary';
 
 /** How the viewer moves around a stage. Points are in px from the stage's top left. */
 export interface StageCamera {
-  /** Whether the secondary button drags as well. */
-  readonly dragsWithSecondary: boolean;
+  /** What dragging with each button does. */
+  readonly drags: Record<DragButton, 'moves' | 'turns' | null>;
   /** Fits again, unless the user has moved the view. */
   resize(w: number, h: number): void;
   /** Back to the opening view. */
   fit(): void;
-  centre(stage: StageUnit, at: { x: number; y: number }): void;
+  /** Looks at a unit that is at `at` at the moment `now`. */
+  centre(stage: StageUnit, at: { x: number; y: number }, now: number): void;
   /** Starts a drag at `from`; the returned function moves the view to where the pointer is now. */
   drag(from: Point, button: DragButton): (to: Point) => void;
   /** Starts a two-finger gesture at `from`, like `drag`. */
@@ -41,7 +42,7 @@ export function flatCamera(frame: Bounds | null): StageCamera & { readonly flat:
   };
 
   return {
-    dragsWithSecondary: false,
+    drags: { main: 'moves', secondary: null },
     get flat() {
       return current();
     },

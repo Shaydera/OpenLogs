@@ -1,4 +1,4 @@
-import type { EffectInstance, MapArtTable, RaidMapTable, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
+import type { EffectInstance, MapArtTable, RaidMapTable, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayPowerTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
 import { formatFixed, formatPercent, formatSpan, formatYards } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { type IconRef, bossIcon, classIcon, specIcon } from '../../icons';
@@ -9,14 +9,15 @@ import type { EffectState } from './effects';
 import { type StageMap, stageMap } from './mapArt';
 import { UNKNOWN_MAP, deathAt, floorAt, goneAfterMs, groupBy, healthAt, placementAt } from './playback';
 import { type StageColors, stageFont } from './stageColors';
-import type { ScreenBox, StageView } from './stageView';
+import type { ScreenBox, StageSpot, StageView } from './stageView';
 import { type MarkerLook, RAID_TARGET_MARKERS, WORLD_MARKERS, traceSymbol } from './worldMarkers';
 
 export const STAGE_PAD_PX = 40;
 /** The HUD captions along the stage top: 14 px in from the edge, 24 px high (the `.hud-toggle` of `.hud-meter` and `.hud-bosses`). */
 export const HUD_CAPTION_ROW_PX = 14 + 24;
 const HIT_PX = 14;
-const UNIT_PX: Record<ReplayUnit['kind'], number> = { player: 22, pet: 16, boss: 28, add: 22 };
+const MANA = 0;
+export const UNIT_PX: Record<ReplayUnit['kind'], number> = { player: 22, pet: 16, boss: 28, add: 22 };
 const WORLD_MARKER_PX = 26;
 const EFFECT_FILL_ALPHA = 0.1;
 const EFFECT_RING_GAP_PX = 4;
@@ -33,6 +34,8 @@ export interface StageUnit {
   deaths: ReplayDeath[];
   raidMarkers: ReplayRaidMarker[];
   health: ReplayHealthTrack | undefined;
+  mana: ReplayPowerTrack | undefined;
+  healer: boolean;
   goneAfterMs: number;
   /** Lower-case class token of a player or a pet's owner. */
   classKey: string | null;
@@ -55,9 +58,8 @@ export interface PlacedUnit {
   y: number;
   sx: number;
   sy: number;
-  footX: number;
-  footY: number;
   depth: number;
+  foot: StageSpot['foot'];
   facing: number;
   stale: boolean;
   dead: boolean;
@@ -93,6 +95,8 @@ function unitIcon(unit: ReplayUnit, encounterId: number): IconRef | null {
 export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMaps: RaidMapTable | null = null): StageIndex {
   const tracks = new Map(data.tracks.map((track) => [track.actor, track]));
   const health = new Map(data.health.map((track) => [track.actor, track]));
+  const mana = new Map(data.power.filter(({ powerType }) => powerType === MANA).map((track) => [track.actor, track]));
+  const healers = new Set(data.roster.filter(({ role }) => role === 'healer').map(({ actorId }) => actorId));
   const deaths = groupBy(data.deaths, (death) => death.actor);
   const raidMarkers = groupBy(data.raidMarkers, (marker) => marker.actor);
   const classTokens = new Map(data.roster.map((player) => [player.actorId, player.classToken?.toLowerCase() ?? null]));
@@ -106,6 +110,8 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
       deaths: [...(deaths.get(unit.actor) ?? [])].sort((a, b) => a.t - b.t),
       raidMarkers: raidMarkers.get(unit.actor) ?? [],
       health: health.get(unit.actor),
+      mana: mana.get(unit.actor),
+      healer: healers.has(unit.actor),
       goneAfterMs: goneAfterMs(unit.kind, track, health.get(unit.actor)),
       classKey: classTokens.get(unit.kind === 'pet' ? (unit.owner ?? -1) : unit.actor) ?? null,
       label: unit.name,
@@ -126,6 +132,9 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
 export function placeUnit(stage: StageUnit, t: number) {
   return t > stage.goneAfterMs ? null : placementAt(stage.track, t, deathAt(stage.deaths, t));
 }
+
+/** `index` for a stage that shows all floors at once. */
+export const onEveryFloor = (index: StageIndex): StageIndex => ({ ...index, stageMap: { ...index.stageMap, uiMapId: null } });
 
 /** Whether `stage` is at `t` on a known floor other than the one the stage shows, and so is not drawn. */
 export function onOtherFloor(index: StageIndex, stage: StageUnit, t: number): boolean {
@@ -157,7 +166,7 @@ export function placeUnits(index: StageIndex, t: number, filters: ReplayFilters,
       continue;
     }
     const spot = view.unit(stage, at);
-    if (spot) placed.push({ stage, ...at, sx: spot.x, sy: spot.y, footX: spot.footX, footY: spot.footY, depth: spot.depth });
+    if (spot) placed.push({ stage, ...at, sx: spot.x, sy: spot.y, depth: spot.depth, foot: spot.foot });
   }
   return { placed, otherFloor };
 }
@@ -210,6 +219,12 @@ export function stageImageFailed(src: string): boolean {
   return image !== undefined && image.complete && image.naturalWidth === 0;
 }
 
+/** Draws a nameplate above each of `units`. `hit` finds the unit of the plate at a point. */
+export type DrawPlates = (ctx: CanvasRenderingContext2D, frame: StageFrame, units: PlacedUnit[]) => DrawnPlates;
+export interface DrawnPlates {
+  hit(at: { x: number; y: number }): number | null;
+}
+
 export interface StageFrame {
   view: StageView;
   t: number;
@@ -226,6 +241,8 @@ export interface StageFrame {
   selectedEffect: EffectInstance | null;
   /** The loaded image of an icon ref, else `null`. */
   image: (icon: IconRef) => HTMLImageElement | null;
+  /** Takes the place of the names under the icons. */
+  drawPlates: DrawPlates | null;
 }
 
 function drawSymbol(ctx: CanvasRenderingContext2D, look: MarkerLook, colors: StageColors, cx: number, cy: number, size: number) {
@@ -278,7 +295,8 @@ function drawEffectArea(ctx: CanvasRenderingContext2D, frame: StageFrame, state:
   const { effect, center } = state;
   if (!center) return;
   const { colors, view } = frame;
-  const circle = view.circle(center.x, center.y, effect.radiusYd);
+  const around = effect.anchor?.type === 'unit' ? frame.index.byActor.get(effect.anchor.actor) : undefined;
+  const circle = view.circle(center.x, center.y, effect.radiusYd, around);
   if (!circle) return;
   const color = colors.effects[effect.category];
   ctx.save();
@@ -343,7 +361,7 @@ function drawEffectRings(ctx: CanvasRenderingContext2D, frame: StageFrame, units
   }
 }
 
-function unitColor(stage: StageUnit, colors: StageColors): string {
+export function unitColor(stage: StageUnit, colors: StageColors): string {
   if (stage.unit.kind === 'boss') return colors.boss;
   if (stage.unit.kind === 'add') return colors.add;
   return (stage.classKey && colors.classes[stage.classKey]) || colors.text;
@@ -382,6 +400,15 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
   ctx.save();
   ctx.globalAlpha = (unit.stale ? 0.5 : 1) * (highlight && !highlighted && !isSelected ? 0.35 : 1);
 
+  if (unit.foot) {
+    ctx.beginPath();
+    unit.foot.ring?.trace(ctx);
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(unit.foot.x, unit.foot.y);
+    ctx.strokeStyle = isSelected ? colors.accent : fill;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
   if (isSelected || highlighted) {
     ctx.beginPath();
     ctx.arc(sx, sy, half + 4, 0, 2 * Math.PI);
@@ -426,7 +453,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
   ctx.stroke();
 
   if (layers.facing && !unit.dead) {
-    const [dx, dy] = view.facing(unit.x, unit.y, unit.facing);
+    const [dx, dy] = view.facing(stage, unit);
     const base = half + 2;
     const tip = half + 7;
     ctx.beginPath();
@@ -540,9 +567,9 @@ function drawTooltip(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Pla
 
 /**
  * What stands on the ground in one frame: world markers, effect areas, units with their markers, effect rings, names, the
- * hover tooltip.
+ * hover tooltip. Returns the nameplates it drew in place of the names, if any.
  */
-export function drawStage(ctx: CanvasRenderingContext2D, frame: StageFrame) {
+export function drawStage(ctx: CanvasRenderingContext2D, frame: StageFrame): DrawnPlates | null {
   if (frame.layers.worldMarkers) drawWorldMarkers(ctx, frame);
   const drawn = frame.effects.filter((state) => state.center !== null);
   const picked = (state: EffectState) => (state.effect === frame.selectedEffect ? 1 : 0);
@@ -556,8 +583,11 @@ export function drawStage(ctx: CanvasRenderingContext2D, frame: StageFrame) {
   const ordered = [...frame.placed].sort((a, b) => rank(a) - rank(b) || b.depth - a.depth);
   for (const unit of ordered) drawUnit(ctx, frame, unit);
   drawEffectRings(ctx, frame, ordered, drawn);
-  for (const unit of ordered) {
-    if (frame.layers.names || unit.stage.unit.actor === frame.selected) drawName(ctx, frame, unit);
-  }
+  const named = ordered.filter((unit) => frame.layers.names || unit.stage.unit.actor === frame.selected);
+  const plates = frame.drawPlates?.(ctx, frame, named) ?? null;
+  const isSelectedPet = ({ stage: { unit } }: PlacedUnit) => unit.kind === 'pet' && unit.actor === frame.selected;
+  // Pets get no nameplate, but the selected unit always shows its name.
+  for (const unit of plates ? named.filter(isSelectedPet) : named) drawName(ctx, frame, unit);
   if (frame.hover) drawTooltip(ctx, frame, frame.hover);
+  return plates;
 }

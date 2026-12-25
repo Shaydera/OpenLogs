@@ -2,11 +2,12 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from 'react'
 import type { ReplayData } from '../../api/types';
 import { formatEventTime } from '../../i18n/format';
 import { type MessageKey, t } from '../../i18n/i18n';
-import { type ReplayFilters, type ReplayLayers, type ReplaySpeed, type TimeRange, useApp } from '../../store';
+import { type ReplayFilters, type ReplayLayers, type ReplaySpeed, type ReplayView, type TimeRange, useApp } from '../../store';
 import { phaseLabels } from '../overview/timelineGeometry';
 import { CutoffShade, cutoffRest } from '../reports/CutoffShade';
 import { percentIn, timeAtX } from '../views/zoomGeometry';
 import { replayClock } from './replayClock';
+import type { ReplayRoom } from './useReplayRoom';
 
 /** A mouse wheel notch (about 100 px) seeks one second. */
 const WHEEL_MS_PER_PX = 10;
@@ -18,6 +19,10 @@ const SPEEDS: { speed: ReplaySpeed; key: MessageKey }[] = [
   { speed: 1, key: 'replay.speed1' },
   { speed: 2, key: 'replay.speed2' },
   { speed: 4, key: 'replay.speed4' },
+];
+const VIEWS: { view: ReplayView; key: MessageKey }[] = [
+  { view: '2d', key: 'replay.view2d' },
+  { view: '3d', key: 'replay.view3d' },
 ];
 const UNIT_FILTERS: { filter: keyof Omit<ReplayFilters, 'hidden'>; key: MessageKey }[] = [
   { filter: 'players', key: 'replay.players' },
@@ -34,6 +39,9 @@ const LAYERS: { layer: keyof ReplayLayers; key: MessageKey }[] = [
   { layer: 'names', key: 'replay.names' },
 ];
 
+/** The room in 3D takes the place of these. */
+const FLAT_LAYERS: ReadonlySet<keyof ReplayLayers> = new Set(['map', 'grid']);
+
 /** The replay's time now: the running clock while it plays (the store's time lags it by up to a tick). */
 export function replayNow(): number {
   const { time, playing } = useApp.getState().replay;
@@ -41,16 +49,29 @@ export function replayNow(): number {
 }
 
 /**
- * The bar under the stage: the timeline over `bounds`, play/pause, the time, speeds, unit filters, layers and follow (`compact`: a hint
- * instead of the last three). Seeking ends at `limitMs`, the analysed end inside `bounds`.
+ * The bar under the stage: the timeline over `bounds`, play/pause, the time, speeds, the 2D/3D switch for bosses, unit filters,
+ * layers and follow (`compact`: a hint instead of the last three). Seeking ends at `limitMs`, the analysed end inside `bounds`.
  */
-export function ReplayControls({ data, bounds, limitMs, compact = false }: { data: ReplayData; bounds: TimeRange; limitMs: number; compact?: boolean }) {
+export function ReplayControls({
+  data,
+  bounds,
+  limitMs,
+  view: { offered, room, pick },
+  compact = false,
+}: {
+  data: ReplayData;
+  bounds: TimeRange;
+  limitMs: number;
+  view: ReplayRoom;
+  compact?: boolean;
+}) {
   const replay = useApp((s) => s.replay);
   const toggleReplayPlay = useApp((s) => s.toggleReplayPlay);
   const setReplaySpeed = useApp((s) => s.setReplaySpeed);
   const setReplayFilter = useApp((s) => s.setReplayFilter);
   const setReplayLayer = useApp((s) => s.setReplayLayer);
   const setReplayFollow = useApp((s) => s.setReplayFollow);
+  const shown: ReplayView = room ? '3d' : '2d';
   const chip = (on: boolean) => (on ? 'replay-chip on' : 'replay-chip');
 
   return (
@@ -72,6 +93,15 @@ export function ReplayControls({ data, bounds, limitMs, compact = false }: { dat
             </button>
           ))}
         </div>
+        {offered && (
+          <div className="replay-seg" role="group" aria-label={t('replay.view')}>
+            {VIEWS.map(({ view, key }) => (
+              <button key={view} type="button" className={view === shown ? 'on' : undefined} aria-pressed={view === shown} onClick={() => pick(view)}>
+                {t(key)}
+              </button>
+            ))}
+          </div>
+        )}
         {compact ? (
           <span className="replay-hint">{t('replay.compactHint')}</span>
         ) : (
@@ -91,7 +121,14 @@ export function ReplayControls({ data, bounds, limitMs, compact = false }: { dat
                 {t('replay.layers')}
               </span>
               {LAYERS.map(({ layer, key }) => (
-                <button key={layer} type="button" className={chip(replay.layers[layer])} aria-pressed={replay.layers[layer]} onClick={() => setReplayLayer(layer, !replay.layers[layer])}>
+                <button
+                  key={layer}
+                  type="button"
+                  className={chip(replay.layers[layer])}
+                  aria-pressed={replay.layers[layer]}
+                  disabled={room !== null && FLAT_LAYERS.has(layer)}
+                  onClick={() => setReplayLayer(layer, !replay.layers[layer])}
+                >
                   {t(key)}
                 </button>
               ))}

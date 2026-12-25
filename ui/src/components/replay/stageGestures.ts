@@ -1,6 +1,7 @@
 import { useApp } from '../../store';
 import { pressGesture, wheelZoomFactor } from '../views/zoomGeometry';
-import type { Point, StageCamera } from './stageCamera';
+import { pinchMoves } from './camera';
+import type { DragButton, Point, StageCamera } from './stageCamera';
 
 const LINE_PX = 16;
 const PAGE_PX = 800;
@@ -20,8 +21,8 @@ interface GestureEvents {
 /** Lets pointer, wheel and keys on `element` move the camera `camera` returns at that moment. */
 export function wireGestures(element: HTMLElement, camera: () => StageCamera, on: GestureEvents): { dragging(): boolean; dispose(): void } {
   const touches = new Map<number, Point>();
-  let press: { pointerId: number; start: Point; moveTo: (to: Point) => void; clicks: boolean; dragging: boolean } | null = null;
-  let pinch: { ids: [number, number]; moveTo: (to: [Point, Point]) => void } | null = null;
+  let press: { pointerId: number; start: Point; button: DragButton; moveTo: (to: Point) => void; dragging: boolean } | null = null;
+  let pinch: { ids: [number, number]; from: [Point, Point]; moveTo: (to: [Point, Point]) => void } | null = null;
   let wheelTurnUntil = -Infinity;
 
   const local = (event: MouseEvent): Point => {
@@ -29,9 +30,14 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   };
 
+  /** Following would pull the camera straight back to the selected unit. */
+  const stopFollowing = () => {
+    if (useApp.getState().replay.follow) useApp.getState().setReplayFollow(false);
+  };
+
   const down = (event: PointerEvent) => {
-    const secondary = event.button === SECONDARY_BUTTON && camera().dragsWithSecondary;
-    if (event.pointerType === 'mouse' && event.button !== 0 && !secondary) return;
+    const button = event.button === SECONDARY_BUTTON && camera().drags.secondary ? 'secondary' : 'main';
+    if (event.pointerType === 'mouse' && event.button !== 0 && button === 'main') return;
     const at = local(event);
     if (event.pointerType === 'touch') {
       if (event.isPrimary) {
@@ -41,12 +47,13 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
       touches.set(event.pointerId, at);
       if (touches.size === 2) {
         const ids = [...touches.keys()] as [number, number];
-        pinch = { ids, moveTo: camera().pinch([touches.get(ids[0]) ?? at, touches.get(ids[1]) ?? at]) };
+        const from: [Point, Point] = [touches.get(ids[0]) ?? at, touches.get(ids[1]) ?? at];
+        pinch = { ids, from, moveTo: camera().pinch(from) };
         press = null;
       }
       if (touches.size > 1) return;
     }
-    press = { pointerId: event.pointerId, start: at, moveTo: camera().drag(at, secondary ? 'secondary' : 'main'), clicks: !secondary, dragging: false };
+    press = { pointerId: event.pointerId, start: at, button, moveTo: camera().drag(at, button), dragging: false };
     element.setPointerCapture?.(event.pointerId);
   };
 
@@ -56,6 +63,7 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
     if (pinch) {
       if (!pinch.ids.includes(event.pointerId)) return;
       const [a, b] = pinch.ids.map((id) => touches.get(id) ?? at);
+      if (pinchMoves(pinch.from, [a, b])) stopFollowing();
       pinch.moveTo([a, b]);
       on.change();
       return;
@@ -64,8 +72,7 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
       if (!press.dragging) {
         if (pressGesture(at.x - press.start.x, at.y - press.start.y, false) === 'click') return;
         press.dragging = true;
-        // Following would pull the camera straight back to the selected unit.
-        if (useApp.getState().replay.follow) useApp.getState().setReplayFollow(false);
+        if (camera().drags[press.button] === 'moves') stopFollowing();
       }
       press.moveTo(at);
       on.change();
@@ -78,7 +85,7 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
     touches.delete(event.pointerId);
     if (pinch?.ids.includes(event.pointerId)) pinch = null;
     if (!press || event.pointerId !== press.pointerId) return;
-    if (completed && press.clicks && !press.dragging) on.click(local(event));
+    if (completed && press.button === 'main' && !press.dragging) on.click(local(event));
     press = null;
     on.change();
   };
@@ -126,7 +133,7 @@ export function wireGestures(element: HTMLElement, camera: () => StageCamera, on
   };
 
   const menu = (event: Event) => {
-    if (camera().dragsWithSecondary) event.preventDefault();
+    if (camera().drags.secondary) event.preventDefault();
   };
 
   const controller = new AbortController();

@@ -1,0 +1,165 @@
+import type { RaidRoom, ReplayTrack, ReplayUnit } from '../../../api/types';
+import { type Bounds, pinchOf } from '../camera';
+import { deathAt, isDeadAt } from '../playback';
+import type { StageCamera } from '../stageCamera';
+import type { StageIndex, StageUnit } from '../stageDraw';
+import { type ScreenPoint, type StageCircle, type StageView, circleThrough } from '../stageView';
+import type { FloorMap } from './floorMap';
+import { type Orbit, type RoomPoint, moved, openingOrbit, projector, turned, zoomed } from './orbit';
+import { type Standing, standing } from './standing';
+
+/** Anything closer than this to the viewer counts as behind. */
+const NEAR_YD = 1;
+/** How far the icons float above the floor. */
+const ICON_HEIGHT_YD: Record<ReplayUnit['kind'], number> = { player: 4, boss: 5.1, add: 4.8, pet: 2.4 };
+const FOOT_RING_YD = 1;
+const CIRCLE_CORNERS = 48;
+/** A circle follows the floor up and down by this much; further away is a wall or a hole. */
+const CIRCLE_FOLLOWS_YD = 4;
+const RADIANS_PER_PX = 0.005;
+const RADIANS_PER_STEP = 0.12;
+
+/** This share of the players' positions at each edge does not widen the opening view. */
+const STRAY_SHARE = 0.05;
+
+/** The part of the world the players spent the fight in; `null` without a logged position. */
+function foughtIn(tracks: ReplayTrack[]): Bounds | null {
+  const spread = (values: number[]) => {
+    values.sort((a, b) => a - b);
+    const strays = Math.floor(values.length * STRAY_SHARE);
+    return [values[strays], values[values.length - 1 - strays]];
+  };
+  const [minX, maxX] = spread(tracks.flatMap(({ x }) => x));
+  const [minY, maxY] = spread(tracks.flatMap(({ y }) => y));
+  return minX === undefined ? null : { minX, maxX, minY, maxY };
+}
+
+/** The camera in a boss room. It opens on where the players fought. */
+export function roomCamera(room: RaidRoom, index: StageIndex, floor: FloorMap): StageCamera & { readonly orbit: Orbit; readonly level: number } {
+  const players = index.units.filter(({ unit }) => unit.kind === 'player').map(({ track }) => track);
+  const stand = standing(index.units.map(({ track }) => track), room, floor, new Set(players.map(({ actor }) => actor)));
+  const frame = foughtIn(players);
+  let orbit: Orbit | null = null;
+  let userMoved = false;
+  let w = 0;
+  let h = 0;
+
+  const current = (): Orbit => (orbit ??= openingOrbit(frame, room, stand.level, w > 0 && h > 0 ? w / h : Infinity));
+  const move = (next: Orbit) => {
+    orbit = next;
+    userMoved = true;
+  };
+
+  return {
+    drags: { main: 'turns', secondary: 'moves' },
+    level: stand.level,
+    get orbit() {
+      return current();
+    },
+    resize(width, height) {
+      w = width;
+      h = height;
+      if (!userMoved) orbit = null;
+    },
+    fit() {
+      orbit = null;
+      userMoved = false;
+    },
+    centre(stage, at, now) {
+      orbit = { ...current(), target: [at.x - room.centre[0], at.y - room.centre[1], heightOf(stand, stage, at, now)] };
+    },
+    drag(from, button) {
+      const origin = current();
+      if (button === 'secondary') {
+        return (to) => {
+          move(moved(origin, room.radius, w, h, from, to));
+        };
+      }
+      return (to) => {
+        const { turn, tilt } = turned(origin, (to.x - from.x) * RADIANS_PER_PX, (to.y - from.y) * RADIANS_PER_PX);
+        move({ ...current(), turn, tilt });
+      };
+    },
+    pinch(from) {
+      const origin = current();
+      return (to) => {
+        const { factor, start, end } = pinchOf(from, to);
+        move(moved(zoomed(origin, room.radius, factor, w, h, start), room.radius, w, h, start, end));
+      };
+    },
+    zoom(factor, at) {
+      const before = current();
+      const next = zoomed(before, room.radius, factor, w, h, at);
+      if (next.distance === before.distance) return false;
+      move(next);
+      return true;
+    },
+    turn(right, up) {
+      move(turned(current(), right * RADIANS_PER_STEP, up * RADIANS_PER_STEP));
+      return true;
+    },
+    view: (now) => roomView(room, floor, stand, current(), w, h, now),
+  };
+}
+
+/** A dead unit lies where it died, whatever its track says afterwards. */
+function heightOf(stand: Standing, { unit, deaths }: StageUnit, at: { x: number; y: number }, now: number): number {
+  const death = deathAt(deaths, now);
+  return stand.heightOf(unit.actor, isDeadAt(death, now) ? death.t : now, at.x, at.y);
+}
+
+function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, orbit: Orbit, w: number, h: number, now: number): StageView {
+  const project = projector(orbit, w, h);
+  const inRoom = (x: number, y: number, z: number): RoomPoint => [x - centre[0], y - centre[1], z];
+  const floorAt = (x: number, y: number) => floor.heightAt(x - centre[0], y - centre[1]) ?? stand.level;
+
+  const circleAt = (x: number, y: number, z: number, radiusYd: number): StageCircle | null => {
+    const corners = Array.from({ length: CIRCLE_CORNERS }, (_, i): RoomPoint => {
+      const angle = (i / CIRCLE_CORNERS) * 2 * Math.PI;
+      const [cx, cy] = [x + Math.cos(angle) * radiusYd, y + Math.sin(angle) * radiusYd];
+      const height = floorAt(cx, cy);
+      return inRoom(cx, cy, Math.abs(height - z) <= CIRCLE_FOLLOWS_YD ? height : z);
+    });
+    const outline = inFront(corners, (corner) => project(corner).depth).map((corner): ScreenPoint => {
+      const at = project(corner);
+      return [at.x, at.y];
+    });
+    return outline.length < 3 ? null : circleThrough(outline);
+  };
+
+  return {
+    w,
+    h,
+    unit(stage, at) {
+      const z = heightOf(stand, stage, at, now);
+      const foot = project(inRoom(at.x, at.y, z));
+      const icon = project(inRoom(at.x, at.y, z + ICON_HEIGHT_YD[stage.unit.kind]));
+      if (icon.depth < NEAR_YD || foot.depth < NEAR_YD) return null;
+      return { x: icon.x, y: icon.y, depth: icon.depth, foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, FOOT_RING_YD) } };
+    },
+    spot(x, y) {
+      const at = project(inRoom(x, y, floorAt(x, y)));
+      return at.depth < NEAR_YD ? null : { ...at, foot: null };
+    },
+    circle: (x, y, radiusYd, around) => circleAt(x, y, around ? heightOf(stand, around, { x, y }, now) : floorAt(x, y), radiusYd),
+    facing(stage, { x, y, facing }) {
+      const z = heightOf(stand, stage, { x, y }, now);
+      const [from, to] = [project(inRoom(x, y, z)), project(inRoom(x + Math.cos(facing), y + Math.sin(facing), z))];
+      const [right, down] = [to.x - from.x, to.y - from.y];
+      const length = Math.hypot(right, down) || 1;
+      return [right / length, down / length];
+    },
+  };
+}
+
+/** The part of a closed outline that lies in front of the viewer. */
+function inFront(corners: RoomPoint[], depthOf: (corner: RoomPoint) => number): RoomPoint[] {
+  return corners.flatMap((corner, i) => {
+    const previous = corners[(i + corners.length - 1) % corners.length];
+    const [before, here] = [depthOf(previous) - NEAR_YD, depthOf(corner) - NEAR_YD];
+    const kept = here >= 0 ? [corner] : [];
+    if (before >= 0 === here >= 0) return kept;
+    const share = before / (before - here);
+    return [corner.map((value, axis) => previous[axis] + (value - previous[axis]) * share) as RoomPoint, ...kept];
+  });
+}

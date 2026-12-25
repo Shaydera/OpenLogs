@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import type { ReplayTrack } from '../../../api/types';
+import { replayFixture } from '../../../test/replayFixture';
+import { indexStage } from '../stageDraw';
+import type { FloorMap } from './floorMap';
+import { roomCamera } from './roomView';
+
+const W = 1200;
+const H = 700;
+const room = { file: '', raid: 0, centre: [100, 200] as [number, number], floor: 0, radius: 80 };
+const flat: FloorMap = { heightAt: () => 0 };
+const track = (actor: number, x: number, y: number): ReplayTrack => ({ actor, t: [0, 1000], x: [x, x], y: [y, y], facing: [0, 0], map: [1, 1] });
+
+function camera(floor: FloorMap = flat) {
+  const tracks = [track(1, 100, 200), track(2, 110, 205)];
+  const opened = roomCamera(room, indexStage({ ...replayFixture, tracks }, null), floor);
+  opened.resize(W, H);
+  return opened;
+}
+
+/** The corners of the path a circle adds to the canvas. */
+function corners(circle: { trace(ctx: CanvasRenderingContext2D): void }): [number, number][] {
+  const points: [number, number][] = [];
+  const add = (x: number, y: number) => points.push([x, y]);
+  circle.trace({ moveTo: add, lineTo: add, closePath: () => {} } as unknown as CanvasRenderingContext2D);
+  return points;
+}
+
+describe('roomCamera', () => {
+  it('opens on where the players fought, not on where a few ran', () => {
+    const run: ReplayTrack = { ...track(1, 0, 0), t: [...Array(40).keys()], x: Array(40).fill(130), y: Array(40).fill(230), facing: Array(40).fill(0), map: Array(40).fill(1) };
+    run.x[39] = 60;
+    const boss = track(10, 40, 140);
+    const { orbit } = roomCamera(room, indexStage({ ...replayFixture, tracks: [run, boss] }, null), flat);
+
+    expect(orbit.target.slice(0, 2)).toEqual([30, 30]);
+  });
+
+  it('shows the whole fight on a stage of any shape until the user moves the view', () => {
+    const fought = [track(1, 60, 160), track(2, 140, 160), track(3, 60, 240), track(4, 140, 240)];
+    const units = replayFixture.units.slice(0, 1).flatMap((unit) => fought.map(({ actor }) => ({ ...unit, actor })));
+    const opened = roomCamera(room, indexStage({ ...replayFixture, units, tracks: fought }, null), flat);
+    const cornersIn = (w: number, h: number) => {
+      const view = opened.view(0);
+      return fought.map(({ x, y }) => view.spot(x[0], y[0])).filter((spot) => spot && spot.x > 0 && spot.x < w && spot.y > 0 && spot.y < h).length;
+    };
+
+    opened.resize(1500, 800);
+    expect(cornersIn(1500, 800)).toBe(4);
+    opened.resize(480, 700);
+    expect(cornersIn(480, 700)).toBe(4);
+
+    opened.zoom(2, { x: 240, y: 350 });
+    const chosen = opened.orbit;
+    opened.resize(900, 700);
+    expect(opened.orbit).toEqual(chosen);
+    opened.fit();
+    expect(cornersIn(900, 700)).toBe(4);
+  });
+
+  it('floats the icons above where the units stand', () => {
+    const { stage, at } = { stage: indexStage(replayFixture, null).units[0], at: { x: 100, y: 200 } };
+    const spot = camera().view(0).unit(stage, at);
+
+    expect(Math.abs((spot?.foot?.x ?? NaN) - (spot?.x ?? NaN))).toBeLessThan(5);
+    expect(spot?.y).toBeLessThan(spot?.foot?.y ?? NaN);
+  });
+
+  it('a spot behind the viewer is nowhere', () => {
+    const near = camera();
+    for (let i = 0; i < 40; i++) near.zoom(1.3, { x: W / 2, y: H / 2 });
+    const view = near.view(0);
+
+    expect(view.spot(20, 200)).toBeNull();
+    expect(view.circle(20, 200, 3)).toBeNull();
+  });
+
+  it('a circle that reaches behind the viewer stays in front of it', () => {
+    const near = camera();
+    for (let i = 0; i < 40; i++) near.zoom(1.3, { x: W / 2, y: H / 2 });
+    const circle = near.view(0).circle(105, 202, 60);
+    if (!circle) throw new Error('the circle is around the viewer');
+
+    // Its far side is up, so nothing of it may show above the horizon.
+    const horizon = near.view(0).spot(100_000, 200)?.y ?? NaN;
+    for (const [x, y] of corners(circle)) {
+      expect(Number.isFinite(x)).toBe(true);
+      expect(y).toBeGreaterThan(horizon);
+    }
+    expect(circle.bottom).toBeGreaterThan(H);
+  });
+
+  it('a circle lies on the floor, but does not drop into a hole', () => {
+    const slope = camera({ heightAt: (x) => (x > 12 ? 2 : x < -12 ? -40 : 0) }).view(0).circle(100, 200, 14);
+    const level = camera().view(0).circle(100, 200, 14);
+    if (!slope || !level) throw new Error('both are in view');
+
+    expect(slope.top).toBeLessThan(level.top);
+    expect(slope.bottom).toBeCloseTo(level.bottom, 1);
+  });
+
+  it('turning keeps a followed unit in the middle, moving takes the view away', () => {
+    const view = camera();
+    expect(view.drags).toEqual({ main: 'turns', secondary: 'moves' });
+    const { units } = indexStage({ ...replayFixture, tracks: [track(1, 130, 220)] }, null);
+    const turn = view.drag({ x: 0, y: 0 }, 'main');
+    view.centre(units[0], { x: 130, y: 220 }, 0);
+    turn({ x: 200, y: 0 });
+
+    const spot = view.view(0).spot(130, 220);
+    expect(spot?.x).toBeCloseTo(W / 2, 0);
+    expect(spot?.y).toBeCloseTo(H / 2, 0);
+  });
+});

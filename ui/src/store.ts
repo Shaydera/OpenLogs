@@ -90,11 +90,14 @@ export type FightTab =
 export type ReplaySpeed = 0.5 | 1 | 2 | 4;
 export type ReplayLayers = { map: boolean; grid: boolean; effects: boolean; worldMarkers: boolean; facing: boolean; names: boolean };
 export type ReplayFilters = { players: boolean; pets: boolean; bosses: boolean; adds: boolean; hidden: number[] };
+export type ReplayView = '2d' | '3d';
 export type ReplayState = {
   time: number;
   playing: boolean;
   speed: ReplaySpeed;
   selected: number | null;
+  /** The picked view; a pull without a room shows 2D either way. */
+  view: ReplayView;
   layers: ReplayLayers;
   filters: ReplayFilters;
   split: boolean;
@@ -532,6 +535,7 @@ interface Actions {
   setReplayRangeOpen(open: boolean): void;
   setReplayAllAuras(all: boolean): void;
   setReplayMeter(meter: Partial<ReplayMeter>): void;
+  setReplayView(view: ReplayView): void;
   setReplayFollow(on: boolean): void;
   openReplayAt(ms: number): void;
   setLiveRefresh(on: boolean): void;
@@ -559,6 +563,7 @@ function readReplayState(): ReplayState {
     playing: false,
     speed: 1,
     selected: null,
+    view: '2d',
     layers: DEFAULT_REPLAY_LAYERS,
     filters: DEFAULT_REPLAY_FILTERS,
     split: false,
@@ -578,6 +583,7 @@ function readReplayState(): ReplayState {
     };
     return {
       ...state,
+      view: stored.view === '3d' ? '3d' : '2d',
       layers: flags(DEFAULT_REPLAY_LAYERS, stored.layers),
       filters: { ...flags({ ...DEFAULT_REPLAY_FILTERS, hidden: undefined }, stored.filters), hidden: [] } as ReplayFilters,
       speed: REPLAY_SPEEDS.find((speed) => speed === stored.speed) ?? 1,
@@ -601,8 +607,8 @@ function readMeter(value: unknown): ReplayMeter {
   };
 }
 
-function writeReplayState({ layers, filters: { hidden: _hidden, ...filters }, speed, split, splitWidth, rangeOpen, allAuras, meter }: ReplayState) {
-  writeStored(REPLAY_KEY, JSON.stringify({ layers, filters, speed, split, splitWidth, rangeOpen, allAuras, meter }));
+function writeReplayState({ view, layers, filters: { hidden: _hidden, ...filters }, speed, split, splitWidth, rangeOpen, allAuras, meter }: ReplayState) {
+  writeStored(REPLAY_KEY, JSON.stringify({ view, layers, filters, speed, split, splitWidth, rangeOpen, allAuras, meter }));
 }
 
 export function initialState(): State {
@@ -2116,6 +2122,12 @@ export const useApp = create<Store>()(derivingScope((set, get) => ({
 
   setReplayMeter(meter) {
     const replay = { ...get().replay, meter: { ...get().replay.meter, ...meter } };
+    set({ replay });
+    writeReplayState(replay);
+  },
+
+  setReplayView(view) {
+    const replay = { ...get().replay, view };
     set({ replay });
     writeReplayState(replay);
   },

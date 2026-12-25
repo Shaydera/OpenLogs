@@ -66,13 +66,27 @@ export function panCamera(cam: Camera, dxPx: number, dyPx: number): Camera {
 type Point = { x: number; y: number };
 /** Fingers closer than this count as this far apart, so a pinch that starts with them nearly stacked does not leap. */
 const PINCH_MIN_PX = 24;
+/** Two fingers that zoom do not stay exactly in place either. */
+const PINCH_TREMBLE_PX = 10;
 
-/** `origin` after two fingers moved from `from` to `to`: the zoom follows their spread, the world point between them follows their midpoint. */
-export function pinchCamera(origin: Camera, from: readonly [Point, Point], to: readonly [Point, Point], w: number, h: number): Camera {
+/** What two fingers ask for by moving from `from` to `to`: a zoom by how much they spread, and a move along with their midpoint. */
+export function pinchOf(from: readonly [Point, Point], to: readonly [Point, Point]): { factor: number; start: Point; end: Point } {
   const apart = ([a, b]: readonly [Point, Point]) => Math.max(PINCH_MIN_PX, Math.hypot(b.x - a.x, b.y - a.y));
   const mid = ([a, b]: readonly [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-  const [m0, m1] = [mid(from), mid(to)];
-  return panCamera(zoomAt(origin, apart(to) / apart(from), m0.x, m0.y, w, h), m1.x - m0.x, m1.y - m0.y);
+  return { factor: apart(to) / apart(from), start: mid(from), end: mid(to) };
+}
+
+/** Whether two fingers that went from `from` to `to` moved along together more than they spread. */
+export function pinchMoves(from: readonly [Point, Point], to: readonly [Point, Point]): boolean {
+  const apart = ([a, b]: readonly [Point, Point]) => Math.hypot(b.x - a.x, b.y - a.y);
+  const { start, end } = pinchOf(from, to);
+  return Math.hypot(end.x - start.x, end.y - start.y) > Math.max(PINCH_TREMBLE_PX, Math.abs(apart(to) - apart(from)));
+}
+
+/** `origin` after two fingers moved from `from` to `to`; the world point between them stays between them. */
+export function pinchCamera(origin: Camera, from: readonly [Point, Point], to: readonly [Point, Point], w: number, h: number): Camera {
+  const { factor, start, end } = pinchOf(from, to);
+  return panCamera(zoomAt(origin, factor, start.x, start.y, w, h), end.x - start.x, end.y - start.y);
 }
 
 /** Yards between grid lines at `scale`: the smallest step at least 40 px apart. */

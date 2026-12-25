@@ -4,8 +4,9 @@ import { type ReplayLayers, initialState } from '../../store';
 import { replayFixture } from '../../test/replayFixture';
 import type { EffectState } from './effects';
 import { type FlatGround, drawFlatGround, mapArtOnScreen } from './flatGround';
+import { nameplates } from './room/nameplates';
 import type { StageColors } from './stageColors';
-import { HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, indexStage, placeUnits } from './stageDraw';
+import { type DrawnPlates, HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, indexStage, placeUnits } from './stageDraw';
 import { flatView } from './stageView';
 
 const SHOWN_FLOOR = 2001;
@@ -30,6 +31,7 @@ const frameOf = (index: StageIndex): StageFrame => ({
   effects: [],
   selectedEffect: null,
   image: () => null,
+  drawPlates: null,
 });
 
 const groundOf = (ground: Partial<FlatGround>): FlatGround => ({ cam: CAM, w: 640, h: 480, colors: COLORS, layers: initialState().replay.layers, mapImages: [], ...ground });
@@ -141,6 +143,17 @@ describe('a map of several images', () => {
 describe('units on another floor', () => {
   const index = indexStage({ ...replayFixture, tracks: [still(1, 100, 200), still(2, 102, 202), still(3, 300, 400, OTHER_FLOOR)] }, null);
 
+  it('a selected pet keeps its name where the others have nameplates', () => {
+    const petIndex = indexStage({ ...replayFixture, tracks: [still(1, 100, 200), still(4, 104, 202)] }, null);
+    const { placed } = placeUnits(petIndex, 500, { ...filters, pets: true }, VIEW);
+    const namesDrawn = (selected: number | null) =>
+      drawn((ctx) => drawStage(ctx, { ...frameOf(petIndex), placed, selected, drawPlates: () => ({ hit: () => null }) }))
+        .filter(({ name, args }) => name === 'fillText' && args[0] === 'Bristlemane');
+
+    expect(namesDrawn(4)).toHaveLength(1);
+    expect(namesDrawn(null)).toHaveLength(0);
+  });
+
   it('the tooltip gives no distance to a selected unit on another floor', () => {
     const [hovered] = placeUnits(index, 500, filters, VIEW).placed;
     const tooltipText = (selected: number) =>
@@ -157,5 +170,30 @@ describe('units on another floor', () => {
     const ground = effectState({ type: 'ground', x: 100, y: 200 });
 
     expect(effectsOnStage(index, [anchoredTo(1), anchoredTo(3), ground], 500)).toEqual([anchoredTo(1), ground]);
+  });
+});
+
+describe('nameplates', () => {
+  const [stands, passes] = [1, 2];
+  const passedAt = (yards: number, depth = 0) => {
+    const index = indexStage({ ...replayFixture, tracks: [still(stands, 100, 200), still(passes, 100, 200 + yards)] }, null);
+    const placed = placeUnits(index, 500, filters, VIEW).placed.map((unit) => (unit.stage.unit.actor === passes ? { ...unit, depth } : unit));
+    let plates: DrawnPlates | null = null;
+    const calls = drawn((ctx) => (plates = drawStage(ctx, { ...frameOf(index), placed, drawPlates: nameplates() })));
+    const namesAbove = placed.map(({ stage, sx, sy }) => {
+      const [, x, y] = calls.find(({ name, args }) => name === 'fillText' && args[0] === stage.label)!.args as [string, number, number];
+      return [x - sx, y - sy];
+    });
+    const { sx, sy } = placed.find((unit) => unit.stage.unit.actor === stands)!;
+    return { namesAbove, onTop: plates!.hit({ x: sx, y: sy - 30 }) };
+  };
+
+  it('stay above their unit while others walk past', () => {
+    const apart = passedAt(20).namesAbove;
+    for (const yards of [6, 4, 2, 0, -2, -4, -6]) expect(passedAt(yards).namesAbove).toEqual(apart);
+  });
+
+  it('that overlap keep their order when the units change places', () => {
+    expect(passedAt(0, 1).onTop).toBe(passedAt(0, -1).onTop);
   });
 });
