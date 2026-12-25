@@ -11,6 +11,7 @@ describe('iconSrc', () => {
     portraits: { '3492': 'ui-ej-boss-ulatek' },
     mapArt: null,
     raidMaps: null,
+    raidRooms: null,
   };
 
   it('finds spell icons in the exported table', () => {
@@ -18,11 +19,11 @@ describe('iconSrc', () => {
     expect(iconSrc(spellIcon(44425), tables)).toBe(`${ICONS}spell_holy_magicalsentry.jpg`);
     expect(iconSrc(spellIcon(6), tables)).toBeNull();
     expect(iconSrc(spellIcon(0), tables)).toBe(`${ICONS}ability_meleedamage.jpg`);
-    expect(iconSrc(spellIcon(5), { spells: null, portraits: null, mapArt: null, raidMaps: null }), 'tables still loading').toBeNull();
+    expect(iconSrc(spellIcon(5), { spells: null, portraits: null, mapArt: null, raidMaps: null, raidRooms: null }), 'tables still loading').toBeNull();
   });
 
   it('knows class icons without game data and boss portraits with it', () => {
-    const none = { spells: null, portraits: null, mapArt: null, raidMaps: null };
+    const none = { spells: null, portraits: null, mapArt: null, raidMaps: null, raidRooms: null };
     expect(iconSrc(classIcon(8), none)).toBe(`${ICONS}classicon_mage.jpg`);
     expect(iconSrc(bossIcon(3492), tables)).toBe('https://wow.zamimg.com/images/wow/journal/ui-ej-boss-ulatek.png');
     expect(iconSrc(bossIcon(1), tables)).toBeNull();

@@ -92,6 +92,17 @@ describe('game data tables', () => {
     });
   });
 
+  it('a room needs the encounter and its raid', async () => {
+    const { roomOf } = await import('./gameData');
+    const room = { file: '3347.room', raid: 2981, centre: [-5034, 5041] as [number, number], floor: 1042, radius: 110 };
+    const table = { builds: {}, rooms: { '3347': room }, masks: [] };
+
+    expect(roomOf(table, { encounterId: 3347, instanceId: 2981 })).toBe(room);
+    expect(roomOf(table, { encounterId: 3347, instanceId: 409 })).toBeNull();
+    expect(roomOf(table, { encounterId: 1, instanceId: 2981 })).toBeNull();
+    expect(roomOf(null, { encounterId: 3347, instanceId: 2981 })).toBeNull();
+  });
+
   it('asks for no Forever table when the export has none', async () => {
     const requested: string[] = [];
     vi.stubGlobal(

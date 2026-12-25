@@ -20,6 +20,15 @@ pub struct RaidRoom {
     /// Yards shown to each side of the centre.
     pub radius: f32,
     pub map_floor: Option<MapFloor>,
+    pub cover: Option<Cover>,
+}
+
+/// A prop that closes a building's opening while the raid fights on it. The game adds it where the
+/// building stands, so the map files lack it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cover {
+    pub prop: u32,
+    pub building: u32,
 }
 
 /// The building part whose floor the 2D replay shows instead of the raid's minimap, for a room
@@ -33,6 +42,7 @@ pub struct MapFloor {
     pub cut_at: f32,
 }
 
+const ONYXIAS_LAIR: u32 = 249;
 const HYJAL_SUMMIT: u32 = 2981;
 const THE_BARROW_DEEPS: u32 = 3052;
 const THE_VENOMOUS_ABYSS: u32 = 3004;
@@ -54,6 +64,7 @@ const fn room(
         floor,
         radius,
         map_floor: None,
+        cover: None,
     }
 }
 
@@ -77,10 +88,12 @@ const fn retail(
     room(encounters, RaidGame::Retail, raid, centre, floor, radius)
 }
 
+const THE_ROOTSPIRE_BUILDING: u32 = 7385605;
+
 /// The Rootspire below Hyjal Summit: Council of Thorns and Nythus the Dreambound.
 const THE_ROOTSPIRE: RaidRoom = RaidRoom {
     map_floor: Some(MapFloor {
-        building: 7385605,
+        building: THE_ROOTSPIRE_BUILDING,
         part: 0,
         cut_at: 1094.6,
     }),
@@ -93,7 +106,37 @@ const THE_ROOTSPIRE: RaidRoom = RaidRoom {
     )
 };
 
+/// Bandalar, on the ground above the Rootspire, whose stairs open only after the fight.
+const THE_SEALED_ROOTSPIRE: RaidRoom = RaidRoom {
+    cover: Some(Cover {
+        prop: 7967607,
+        building: THE_ROOTSPIRE_BUILDING,
+    }),
+    ..forever(&[3337], HYJAL_SUMMIT, [-5052.0, 4875.0], 1194.5, 80.0)
+};
+
+/// Gharalis the Abyssal, on a platform in the lake of the cave below Hyjal Summit.
+const THE_UNDERGROVE: RaidRoom = RaidRoom {
+    map_floor: Some(MapFloor {
+        building: 7377922,
+        part: 3,
+        cut_at: 500.0,
+    }),
+    ..forever(&[3345], HYJAL_SUMMIT, [-4904.0, 4409.0], 447.0, 80.0)
+};
+
 pub const RAID_ROOMS: &[RaidRoom] = &[
+    forever(&[1084], ONYXIAS_LAIR, [-28.0, -214.0], -86.0, 90.0),
+    THE_SEALED_ROOTSPIRE,
+    forever(&[3338], HYJAL_SUMMIT, [-4710.0, 4647.0], 1067.0, 80.0),
+    forever(&[3339], HYJAL_SUMMIT, [-5047.0, 4170.0], 1144.0, 80.0),
+    forever(&[3340], HYJAL_SUMMIT, [-5055.0, 3868.0], 1190.0, 80.0),
+    forever(&[3341], HYJAL_SUMMIT, [-5316.0, 5010.0], 1252.0, 80.0),
+    forever(&[3342], HYJAL_SUMMIT, [-5631.0, 5149.0], 1334.0, 80.0),
+    forever(&[3343], HYJAL_SUMMIT, [-5569.0, 5331.0], 1408.0, 80.0),
+    forever(&[3344], HYJAL_SUMMIT, [-5070.0, 4488.0], 1126.0, 80.0),
+    THE_UNDERGROVE,
+    forever(&[3346], HYJAL_SUMMIT, [-5370.0, 3699.0], 373.0, 95.0),
     THE_ROOTSPIRE,
     forever(&[3349], HYJAL_SUMMIT, [-4793.0, 14279.0], 916.0, 110.0),
     forever(&[3483], THE_BARROW_DEEPS, [1007.0, 589.0], 660.0, 80.0),

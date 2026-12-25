@@ -1,4 +1,6 @@
-use openlogs_gamedata::{Place, TileFiles, placed_buildings, placed_props, tiles_around};
+use openlogs_gamedata::{
+    Place, TileFiles, map_building, placed_buildings, placed_props, tiles_around,
+};
 
 const TILE_ENTRY_BYTES: usize = 32;
 
@@ -63,6 +65,28 @@ fn the_rootspire_stands_where_the_log_has_it() {
     );
     assert_near(placed[0].min, [-5233.33, 4766.67, -200.0]);
     assert_near(placed[0].max, [-4933.33, 5066.67, 100.0]);
+}
+
+#[test]
+fn the_only_building_of_a_map_stands_in_its_middle() {
+    let entry = [
+        ids(&[109474, u32::MAX]),
+        floats(&[0.0; 3]),
+        floats(&[0.0; 3]),
+        floats(&[-26.0, -96.0, -63.0, 286.0, 50.0, 219.0]),
+        shorts(&[8, 0, 0, 1024]),
+    ]
+    .concat();
+
+    let placed = map_building(&chunk(b"MODF", &entry)).unwrap().unwrap();
+
+    assert_eq!(placed.file, 109474);
+    assert_near(
+        placed.place.apply([20.0, 215.0, -86.0]),
+        [-20.0, -215.0, -86.0],
+    );
+    assert_near(placed.min, [-219.0, -286.0, -96.0]);
+    assert_near(placed.max, [63.0, 26.0, 50.0]);
 }
 
 #[test]

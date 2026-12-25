@@ -13,6 +13,11 @@ export interface StageColors {
   dead: string;
   boss: string;
   add: string;
+  bossHealth: string;
+  addHealth: string;
+  barTrack: string;
+  mana: string;
+  healer: string;
   fontText: string;
   fontLabel: string;
   /** By lower-case class token, e.g. `priest`. */
@@ -44,6 +49,11 @@ export function readStageColors(root: HTMLElement): StageColors {
     dead: token('dash'),
     boss: token('death'),
     add: token('wipe'),
+    bossHealth: token('hp-boss'),
+    addHealth: token('hp-add'),
+    barTrack: token('bar-track'),
+    mana: token('power-mana'),
+    healer: token('role-healer'),
     fontText: token('font-text'),
     fontLabel: token('font-label'),
     classes,
@@ -53,3 +63,5 @@ export function readStageColors(root: HTMLElement): StageColors {
     mapDim: token('map-dim'),
   };
 }
+
+export const stageFont = (weight: number, px: number, family: string) => `${weight} ${px}px ${family}`;

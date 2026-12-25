@@ -1,35 +1,48 @@
 import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { EffectInstance, ReplayData } from '../../api/types';
+import type { EffectInstance, RaidRoom, ReplayData } from '../../api/types';
 import { t } from '../../i18n/i18n';
 import { type IconRef, iconSrc } from '../../icons';
 import { iconTables, loadIconTables, subscribeIconTables } from '../../gameData';
 import { useApp } from '../../store';
-import { pressGesture, wheelZoomFactor } from '../views/zoomGeometry';
-import { type Camera, fitCamera, panCamera, pinchCamera, zoomAt } from './camera';
 import { effectsAt } from './effects';
+import { drawFlatGround } from './flatGround';
 import { unitLabel } from './hudIndex';
 import { imagesInView } from './mapArt';
 import { replayNow } from './ReplayControls';
+import type { OpenRoom } from './room/openRoom';
+import { type Point, type StageCamera, flatCamera } from './stageCamera';
 import { type StageColors, readStageColors } from './stageColors';
-import { STAGE_PAD_PX, type StageIndex, drawStage, effectsOnStage, hitUnit, indexStage, onOtherFloor, placeUnit, placeUnits, stageImage, stageImageFailed } from './stageDraw';
+import { type DrawnPlates, type PlacedUnit, type StageIndex, drawStage, effectsOnStage, hitUnit, indexStage, onEveryFloor, onOtherFloor, placeUnit, placeUnits, stageImage, stageImageFailed } from './stageDraw';
+import { wireGestures } from './stageGestures';
+import type { StageView } from './stageView';
+import type { ReplayRoom } from './useReplayRoom';
 
-const LINE_PX = 16;
-const PAGE_PX = 800;
-/** Wheel events this close together are one turn: notches past a zoom limit must not scroll the page. */
-const WHEEL_TURN_MS = 250;
-const KEY_ZOOM = 1.25;
-const EMPTY_CAMERA: Camera = { cx: 0, cy: 0, scale: 4 };
-
-type Point = { x: number; y: number };
-type StageNotes = { otherFloor: string[]; mapUnavailable: boolean };
-const NO_NOTES: StageNotes = { otherFloor: [], mapUnavailable: false };
-const notesKey = ({ otherFloor, mapUnavailable }: StageNotes) => JSON.stringify([otherFloor, mapUnavailable]);
+type StageNotes = { otherFloor: string[]; mapUnavailable: boolean; roomLoading: boolean };
+const NO_NOTES: StageNotes = { otherFloor: [], mapUnavailable: false, roomLoading: false };
+const notesKey = ({ otherFloor, mapUnavailable, roomLoading }: StageNotes) => JSON.stringify([otherFloor, mapUnavailable, roomLoading]);
 const mapArtTable = () => iconTables().mapArt;
 const raidMapTable = () => iconTables().raidMaps;
 
-/** The top-down map: units at their logged positions with the effects up. Wheel or pinch zooms, a drag pans, a double click fits, a click selects. */
-export function ReplayStage({ data, highlight, selectedEffect = null }: { data: ReplayData; highlight: number[] | null; selectedEffect?: EffectInstance | null }) {
+type StageView3D = Pick<ReplayRoom, 'room' | 'problem' | 'fail'>;
+const FLAT: StageView3D = { room: null, problem: null, fail: () => {} };
+
+/**
+ * The top-down map, or the boss's room in 3D: units at their logged positions with the effects up. Wheel or pinch zooms, a drag moves
+ * the map or turns the room (the right button or two fingers move it), a double click fits, a click selects.
+ */
+export function ReplayStage({
+  data,
+  highlight,
+  selectedEffect = null,
+  view: { room, problem, fail } = FLAT,
+}: {
+  data: ReplayData;
+  highlight: number[] | null;
+  selectedEffect?: EffectInstance | null;
+  view?: StageView3D;
+}) {
   const host = useRef<HTMLDivElement>(null);
+  const roomHost = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const mapArt = useSyncExternalStore(subscribeIconTables, mapArtTable);
   const raidMaps = useSyncExternalStore(subscribeIconTables, raidMapTable);
@@ -38,6 +51,9 @@ export function ReplayStage({ data, highlight, selectedEffect = null }: { data: 
   const highlighted = useRef<ReadonlySet<number> | null>(null);
   const pickedEffect = useRef<EffectInstance | null>(null);
   const invalidate = useRef<() => void>(() => {});
+  const mounted = useRef<ReturnType<typeof mountStage> | null>(null);
+  const onRoomFailed = useRef(fail);
+  onRoomFailed.current = fail;
 
   useEffect(() => {
     highlighted.current = highlight && new Set(highlight);
@@ -55,20 +71,28 @@ export function ReplayStage({ data, highlight, selectedEffect = null }: { data: 
     if (!host.current || !canvas.current) return;
     const stage = mountStage(host.current, canvas.current, data, index, { highlight: highlighted, selectedEffect: pickedEffect }, setNotes);
     invalidate.current = stage.invalidate;
+    mounted.current = stage;
     return () => {
       invalidate.current = () => {};
+      mounted.current = null;
       stage.dispose();
       setNotes(NO_NOTES);
     };
   }, [data, index]);
 
+  useEffect(() => {
+    if (!room || !roomHost.current) return;
+    return mounted.current?.enterRoom(room, roomHost.current, () => onRoomFailed.current());
+  }, [room, data, index]);
+
   const otherFloorNames = notes.otherFloor.join(t('replay.separator'));
   return (
     <>
       <div ref={host} className="replay-stage" role="application" aria-roledescription={t('replay.stageRole')} aria-label={t('replay.stage')} tabIndex={0}>
+        <div ref={roomHost} />
         <canvas ref={canvas} />
       </div>
-      {(notes.otherFloor.length > 0 || notes.mapUnavailable) && (
+      {(notes.otherFloor.length > 0 || notes.mapUnavailable || notes.roomLoading || problem) && (
         <div className="hud-notes">
           {notes.otherFloor.length > 0 && (
             <span
@@ -82,6 +106,8 @@ export function ReplayStage({ data, highlight, selectedEffect = null }: { data: 
             </span>
           )}
           {notes.mapUnavailable && <span className="hud-note">{t('replay.mapUnavailable')}</span>}
+          {notes.roomLoading && <span className="hud-note">{t('replay.roomLoading')}</span>}
+          {problem && <span className="hud-note">{t(problem === 'missing' ? 'replay.roomMissing' : 'replay.roomUnavailable')}</span>}
         </div>
       )}
     </>
@@ -99,11 +125,14 @@ function mountStage(
 ) {
   const ctx = canvas.getContext('2d');
   const root = document.documentElement;
+  const map = flatCamera(index.stageMap.frame ?? index.bounds);
+  const roomIndex = onEveryFloor(index);
+  let openRoom: OpenRoom | null = null;
+  let roomLoading = false;
+  let plates: DrawnPlates | null = null;
   let w = 0;
   let h = 0;
   let dpr = 1;
-  let cam: Camera | null = null;
-  let userMoved = false;
   let dirty = true;
   let hover: Point | null = null;
   let colors: StageColors | null = null;
@@ -111,14 +140,11 @@ function mountStage(
   let frameId = 0;
   let shownNotes = notesKey(NO_NOTES);
 
-  const touches = new Map<number, Point>();
-  let press: { pointerId: number; start: Point; origin: Camera; dragging: boolean } | null = null;
-  let pinch: { ids: [number, number]; origin: Camera; from: [Point, Point] } | null = null;
-  let wheelTurnUntil = -Infinity;
-
   const invalidate = () => {
     dirty = true;
   };
+  const camera = (): StageCamera => openRoom?.camera ?? map;
+  const shown = (): StageIndex => (openRoom ? roomIndex : index);
 
   const resize = (width: number, height: number): boolean => {
     const ratio = window.devicePixelRatio || 1;
@@ -128,27 +154,40 @@ function mountStage(
     dpr = ratio;
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
-    if (!userMoved) cam = null;
+    map.resize(w, h);
+    openRoom?.camera.resize(w, h);
     dirty = true;
     return true;
   };
 
-  const fit = (): Camera => {
-    const frame = index.stageMap.frame ?? index.bounds;
-    return frame ? fitCamera(frame, w, h, STAGE_PAD_PX) : EMPTY_CAMERA;
-  };
-
-  /** The camera at `now`, centred on the selected unit while following it, and held while that unit is on another floor. */
-  const camera = (now: number): Camera => {
-    cam ??= fit();
+  /** The view at `now`, centred on the selected unit while following it, and held while that unit is on another floor. */
+  const viewAt = (now: number): StageView => {
     const { selected, follow } = useApp.getState().replay;
     const followed = follow && selected !== null ? index.byActor.get(selected) : undefined;
-    const at = followed && !onOtherFloor(index, followed, now) && placeUnit(followed, now);
-    if (at) cam = { ...cam, cx: at.x, cy: at.y };
-    return cam;
+    const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
+    if (at) camera().centre(followed, at, now);
+    return camera().view(now);
   };
 
-  const placedAt = (now: number, view = camera(now)) => placeUnits(index, now, useApp.getState().replay.filters, view, w, h);
+  const placedAt = (now: number, view = viewAt(now)) => placeUnits(shown(), now, useApp.getState().replay.filters, view);
+
+  /** The unit under a pointer; the nameplates lie on top of the icons. */
+  const unitAt = (placed: PlacedUnit[], at: Point): PlacedUnit | null => {
+    const named = plates?.hit(at) ?? null;
+    return placed.find(({ stage }) => stage.unit.actor === named) ?? hitUnit(placed, at.x, at.y);
+  };
+
+  const gestures = wireGestures(element, camera, {
+    change: invalidate,
+    click(at) {
+      const unit = unitAt(placedAt(replayNow()).placed, at);
+      if (unit) useApp.getState().selectReplayUnit(unit.stage.unit.actor);
+    },
+    hover(at) {
+      hover = at;
+      dirty = true;
+    },
+  });
 
   const report = (notes: StageNotes) => {
     const key = notesKey(notes);
@@ -161,40 +200,41 @@ function mountStage(
     if (!ctx || !colors || w <= 0 || h <= 0) return;
     const now = replayNow();
     const { replay } = useApp.getState();
-    const view = camera(now);
+    const view = viewAt(now);
+    const cam = map.flat;
     const { placed, otherFloor } = placedAt(now, view);
-    const hovered = hover && !press?.dragging && !pinch ? hitUnit(placed, hover.x, hover.y) : null;
-    element.style.cursor = press?.dragging || pinch ? 'grabbing' : hovered ? 'pointer' : '';
+    const hovered = hover && !gestures.dragging() ? unitAt(placed, hover) : null;
+    element.style.cursor = gestures.dragging() ? 'grabbing' : hovered ? 'pointer' : '';
     const tables = iconTables();
     const image = (icon: IconRef) => {
       const src = iconSrc(icon, tables);
       return src ? stageImage(src, invalidate) : null;
     };
-    const mapInView = replay.layers.map ? imagesInView(index.stageMap.images, view, w, h) : [];
+    const mapInView = replay.layers.map && !openRoom ? imagesInView(index.stageMap.images, cam, w, h) : [];
     const mapImages = mapInView.flatMap(({ url, bounds }) => {
       const loaded = stageImage(url, invalidate);
       return loaded ? [{ image: loaded, bounds }] : [];
     });
     const mapUnavailable = mapInView.length > 0 && mapInView.every(({ url }) => stageImageFailed(url));
-    report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable });
+    report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable, roomLoading: roomLoading || (openRoom?.loading ?? false) });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    drawStage(ctx, {
-      w,
-      h,
+    if (openRoom) openRoom.render(w, h, dpr);
+    else drawFlatGround(ctx, { cam, w, h, colors, layers: replay.layers, mapImages });
+    plates = drawStage(ctx, {
+      view,
       t: now,
-      cam: view,
       colors,
-      index,
+      index: shown(),
       placed,
       layers: replay.layers,
       selected: replay.selected,
       highlight: picks.highlight.current,
       hover: hovered,
-      effects: replay.layers.effects ? effectsOnStage(index, effectsAt(data, now), now) : [],
+      effects: replay.layers.effects ? effectsOnStage(shown(), effectsAt(data, now), now) : [],
       selectedEffect: picks.selectedEffect.current,
       image,
-      mapImages,
+      drawPlates: openRoom?.drawPlates ?? null,
     });
   };
 
@@ -215,120 +255,6 @@ function mountStage(
     if (dirty || useApp.getState().replay.playing || themeKey() !== colorsKey) drawNow();
   };
 
-  const local = (event: MouseEvent): Point => {
-    const box = element.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
-  };
-
-  const moveCamera = (next: Camera) => {
-    cam = next;
-    userMoved = true;
-    dirty = true;
-  };
-
-  const down = (event: PointerEvent) => {
-    if (event.pointerType === 'mouse' && event.button !== 0) return;
-    const at = local(event);
-    if (event.pointerType === 'touch') {
-      if (event.isPrimary) {
-        touches.clear();
-        pinch = null;
-      }
-      touches.set(event.pointerId, at);
-      if (touches.size === 2) {
-        const ids = [...touches.keys()] as [number, number];
-        pinch = { ids, origin: camera(replayNow()), from: [touches.get(ids[0]) ?? at, touches.get(ids[1]) ?? at] };
-        press = null;
-      }
-      if (touches.size > 1) return;
-    }
-    press = { pointerId: event.pointerId, start: at, origin: camera(replayNow()), dragging: false };
-    element.setPointerCapture?.(event.pointerId);
-  };
-
-  const move = (event: PointerEvent) => {
-    const at = local(event);
-    if (touches.has(event.pointerId)) touches.set(event.pointerId, at);
-    if (pinch) {
-      if (!pinch.ids.includes(event.pointerId)) return;
-      const [a, b] = pinch.ids.map((id) => touches.get(id) ?? at);
-      moveCamera(pinchCamera(pinch.origin, pinch.from, [a, b], w, h));
-      return;
-    }
-    if (press && event.pointerId === press.pointerId) {
-      const dx = at.x - press.start.x;
-      const dy = at.y - press.start.y;
-      if (!press.dragging) {
-        if (pressGesture(dx, dy, false) === 'click') return;
-        press.dragging = true;
-        // Following would pull the camera straight back to the selected unit.
-        if (useApp.getState().replay.follow) useApp.getState().setReplayFollow(false);
-      }
-      moveCamera(panCamera(press.origin, dx, dy));
-      return;
-    }
-    if (event.pointerType === 'mouse') {
-      hover = at;
-      dirty = true;
-    }
-  };
-
-  const finish = (event: PointerEvent, clicked: boolean) => {
-    touches.delete(event.pointerId);
-    if (pinch?.ids.includes(event.pointerId)) pinch = null;
-    if (!press || event.pointerId !== press.pointerId) return;
-    if (clicked && !press.dragging) {
-      const at = local(event);
-      const hit = hitUnit(placedAt(replayNow()).placed, at.x, at.y);
-      if (hit) useApp.getState().selectReplayUnit(hit.stage.unit.actor);
-    }
-    press = null;
-    dirty = true;
-  };
-  const up = (event: PointerEvent) => finish(event, true);
-  const cancel = (event: PointerEvent) => finish(event, false);
-
-  const leave = () => {
-    hover = null;
-    dirty = true;
-  };
-
-  const wheel = (event: WheelEvent) => {
-    if (event.deltaY === 0) return;
-    const unit = event.deltaMode === 1 ? LINE_PX : event.deltaMode === 2 ? PAGE_PX : 1;
-    const at = local(event);
-    const current = camera(replayNow());
-    const next = zoomAt(current, 1 / wheelZoomFactor(event.deltaY * unit), at.x, at.y, w, h);
-    const turning = event.timeStamp < wheelTurnUntil;
-    // A fresh turn that cannot zoom any further leaves a plain wheel to the page; Ctrl + wheel stays here so it cannot resize the UI.
-    if (!turning && next.scale === current.scale && !(event.ctrlKey || event.metaKey)) return;
-    event.preventDefault();
-    wheelTurnUntil = event.timeStamp + WHEEL_TURN_MS;
-    moveCamera(next);
-  };
-
-  const refit = (event: MouseEvent) => {
-    event.preventDefault();
-    cam = fit();
-    userMoved = false;
-    dirty = true;
-  };
-
-  const key = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.key === '0') {
-      event.preventDefault();
-      cam = fit();
-      userMoved = false;
-      dirty = true;
-      return;
-    }
-    const factor = event.key === '+' || event.key === '=' ? KEY_ZOOM : event.key === '-' ? 1 / KEY_ZOOM : null;
-    if (factor === null) return;
-    event.preventDefault();
-    moveCamera(zoomAt(camera(replayNow()), factor, w / 2, h / 2, w, h));
-  };
-
   const box = element.getBoundingClientRect();
   resize(box.width, box.height);
   const observer =
@@ -341,33 +267,54 @@ function mountStage(
   observer?.observe(element);
   const unsubscribe = useApp.subscribe(invalidate);
   const unsubscribeIcons = subscribeIconTables(invalidate);
-  element.addEventListener('pointerdown', down);
-  element.addEventListener('pointermove', move);
-  element.addEventListener('pointerup', up);
-  element.addEventListener('pointercancel', cancel);
-  element.addEventListener('lostpointercapture', cancel);
-  element.addEventListener('pointerleave', leave);
-  element.addEventListener('wheel', wheel, { passive: false });
-  element.addEventListener('dblclick', refit);
-  element.addEventListener('keydown', key);
   frameId = requestAnimationFrame(frame);
+
+  /** Shows `room` on a canvas inside `roomElement` once it has loaded; `onFailed` when it cannot be shown (any longer). Returns the way back to the map. */
+  const enterRoom = (room: RaidRoom, roomElement: HTMLElement, onFailed: () => void) => {
+    const leaving = new AbortController();
+    const leave = () => {
+      if (leaving.signal.aborted) return;
+      leaving.abort();
+      openRoom?.canvas.remove();
+      openRoom?.dispose();
+      openRoom = null;
+      roomLoading = false;
+      dirty = true;
+    };
+    const fail = () => {
+      if (leaving.signal.aborted) return;
+      leave();
+      onFailed();
+    };
+    const enter = async () => {
+      const module = await import('./room/openRoom');
+      leaving.signal.throwIfAborted();
+      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], index, onChange: invalidate, onLost: fail, signal: leaving.signal });
+      if (leaving.signal.aborted) {
+        opened.dispose();
+        return;
+      }
+      opened.camera.resize(w, h);
+      roomElement.append(opened.canvas);
+      openRoom = opened;
+      roomLoading = false;
+      dirty = true;
+    };
+    roomLoading = true;
+    dirty = true;
+    enter().catch(fail);
+    return leave;
+  };
 
   return {
     invalidate,
+    enterRoom,
     dispose() {
       cancelAnimationFrame(frameId);
       observer?.disconnect();
       unsubscribe();
       unsubscribeIcons();
-      element.removeEventListener('pointerdown', down);
-      element.removeEventListener('pointermove', move);
-      element.removeEventListener('pointerup', up);
-      element.removeEventListener('pointercancel', cancel);
-      element.removeEventListener('lostpointercapture', cancel);
-      element.removeEventListener('pointerleave', leave);
-      element.removeEventListener('wheel', wheel);
-      element.removeEventListener('dblclick', refit);
-      element.removeEventListener('keydown', key);
+      gestures.dispose();
     },
   };
 }

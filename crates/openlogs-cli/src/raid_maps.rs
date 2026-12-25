@@ -3,15 +3,15 @@ use std::error::Error;
 use std::path::Path;
 
 use openlogs_gamedata::{
-    FOREVER_PRODUCT, FOREVER_RAIDS, Fetch, Look, MapFloor, MapTile, RAID_ROOMS, RaidMapTable,
-    RaidRoom, Triangle, building, group_triangles, latest_build, minimap_tiles, placed_buildings,
-    tiles_around, wdt_files,
+    Corner, FOREVER_PRODUCT, FOREVER_RAIDS, Fetch, Look, MapFloor, MapTile, Mix, RAID_ROOMS,
+    RaidMapTable, RaidRoom, Triangle, building, group_liquid, group_triangles, latest_build,
+    minimap_tiles, placed_buildings, tiles_around, wdt_files,
 };
 
 use crate::game_files::{GameFiles, slow_downloads, store};
 use crate::minimap_tile::tile_jpeg;
 use crate::out_dir::{Export, refuse_other_files};
-use crate::room_floor::{Surface, draw_floor, floor_triangles};
+use crate::room_floor::{Surface, draw_floor, floor_triangles, water_triangles};
 use crate::texture::{Image, read_texture};
 
 const TABLE_FILE: &str = "maps.json";
@@ -75,7 +75,7 @@ fn image_name(file: u32) -> String {
     format!("{file}.jpg")
 }
 
-/// The floor of a room below the ground.
+/// The floor of a room below the ground, of a big cave only the part around the room.
 fn room_floor(
     files: &GameFiles<impl Fetch>,
     room: &RaidRoom,
@@ -97,14 +97,44 @@ fn room_floor(
         .get(floor.part)
         .ok_or("the building has no such part")?
         .file;
-    let triangles: Vec<Triangle> = group_triangles(&files.file(part)?)?
+    let group = files.file(part)?;
+    let triangles: Vec<Triangle> = group_triangles(&group)?
         .iter()
         .map(|triangle| triangle.placed(&place))
         .collect();
-    let triangles = floor_triangles(floor.cut_at, &triangles);
-    let used: BTreeSet<usize> = triangles.iter().map(|triangle| triangle.material).collect();
+    let shown = 2.0 * room.radius;
+    let is_near =
+        |corner: &Corner| (0..2).all(|axis| (corner.at[axis] - room.centre[axis]).abs() <= shown);
+    let mut triangles = floor_triangles(floor.cut_at, &triangles);
     let mut surfaces = BTreeMap::new();
+    if model.names_liquids
+        && let Some(mut liquid) = group_liquid(&group)?
+        && let Some(kind) = files.liquid_kinds()?.get(&liquid.kind)
+    {
+        for corner in liquid.squares.as_flattened_mut() {
+            *corner = place.apply(*corner);
+        }
+        let water = model.materials.len();
+        triangles.extend(water_triangles(&liquid.squares, water));
+        let [red, green, blue] = kind.color;
+        let color = Image {
+            width: 1,
+            height: 1,
+            rgba: vec![red, green, blue, u8::MAX],
+        };
+        let surface = Surface {
+            layers: vec![vec![color]],
+            mix: Mix::Single,
+            cut_out: false,
+        };
+        surfaces.insert(water, surface);
+    }
+    triangles.retain(|triangle| triangle.corners.iter().all(is_near));
+    let used: BTreeSet<usize> = triangles.iter().map(|triangle| triangle.material).collect();
     for index in used {
+        if surfaces.contains_key(&index) {
+            continue;
+        }
         let material = model
             .materials
             .get(index)

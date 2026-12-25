@@ -1,4 +1,5 @@
-import type { DataGame, MapArtTable, RaidMapTable, RaidMapTile } from './api/types';
+import type { DataGame, MapArtTable, RaidMapTable, RaidMapTile, RaidRoom, RaidRoomTable, ReplayData } from './api/types';
+import { APP_VERSION } from './build';
 import { currentDataGame, subscribeCurrentGame } from './currentGame';
 
 /** Game data shipped next to the app in `game-data/`, written by `openlogs-cli export-game-data`. */
@@ -88,11 +89,14 @@ export interface IconTables {
   mapArt: MapArtTable | null;
   /** The Forever raids' minimaps; `null` while the open log is from another game. */
   raidMaps: RaidMapTable | null;
+  raidRooms: RaidRoomTable | null;
 }
 
 const DIRECTORY = `${import.meta.env.BASE_URL}game-data/`;
 /** Written by `openlogs-cli export-raid-maps`. */
 const RAID_MAPS_DIRECTORY = `${import.meta.env.BASE_URL}raid-maps/`;
+/** Written by `openlogs-cli export-raid-rooms`. */
+const RAID_ROOMS_DIRECTORY = `${import.meta.env.BASE_URL}raid-rooms/`;
 
 /** `null` when the app ships without the file; a dev server answers missing files with its page. */
 async function fetchText(url: string, init?: RequestInit): Promise<string | null> {
@@ -122,6 +126,15 @@ async function tableText(file: string, game: DataGame = 'retail'): Promise<strin
 }
 
 export const raidMapTileUrl = (table: RaidMapTable, tile: RaidMapTile): string => `${RAID_MAPS_DIRECTORY}${tile.file}.jpg?v=${table.build}`;
+
+/** The rooms ship with the app, so its version keeps browser caches from mixing two exports. */
+export const raidRoomUrl = (file: string): string => `${RAID_ROOMS_DIRECTORY}${file}?v=${APP_VERSION}`;
+
+/** Encounter IDs of the two games may collide, so the raid has to match as well. */
+export function roomOf(table: RaidRoomTable | null, { encounterId, instanceId }: Pick<ReplayData, 'encounterId' | 'instanceId'>): RaidRoom | null {
+  const room = table?.rooms[encounterId];
+  return room?.raid === instanceId ? room : null;
+}
 
 /** The Mythic+ dungeon table for the engine. */
 export const dungeonsJson = (): Promise<string | null> => tableText('dungeons.json').catch(() => null);
@@ -236,14 +249,15 @@ const spellIcons: Record<DataGame, SpellIcons | null> = { retail: null, forever:
 let portraits: IconTables['portraits'] = null;
 let mapArt: IconTables['mapArt'] = null;
 let raidMaps: IconTables['raidMaps'] = null;
-let tables: IconTables = { spells: null, portraits: null, mapArt: null, raidMaps: null };
+let raidRooms: IconTables['raidRooms'] = null;
+let tables: IconTables = { spells: null, portraits: null, mapArt: null, raidMaps: null, raidRooms: null };
 const listeners = new Set<() => void>();
 /** By table, and for spell icons by game too, such as `spells:forever`. */
 const nextAttempt = new Map<string, number>();
 
 function publish() {
   const game = currentDataGame();
-  tables = { spells: spellIcons[game], portraits, mapArt, raidMaps: game === 'forever' ? raidMaps : null };
+  tables = { spells: spellIcons[game], portraits, mapArt, raidMaps: game === 'forever' ? raidMaps : null, raidRooms };
   listeners.forEach((listener) => listener());
 }
 
@@ -270,6 +284,9 @@ export function loadIconTables() {
   });
   loadTable('mapArt', mapArt !== null, () => tableText('map-art.json'), (text) => {
     mapArt = JSON.parse(text);
+  });
+  loadTable('raidRooms', raidRooms !== null, () => fetchText(`${RAID_ROOMS_DIRECTORY}rooms.json`, { cache: 'no-cache' }), (text) => {
+    raidRooms = JSON.parse(text);
   });
   if (game !== 'forever') return;
   loadTable('raidMaps', raidMaps !== null, () => fetchText(`${RAID_MAPS_DIRECTORY}maps.json`, { cache: 'no-cache' }), (text) => {

@@ -12,6 +12,7 @@ import { ReplayControls, replayNow } from './ReplayControls';
 import { ReplayLegend } from './ReplayLegend';
 import { ReplayStage } from './ReplayStage';
 import { UnitFrames } from './UnitFrames';
+import { useReplayRoom } from './useReplayRoom';
 
 const JUMP_MS = 5_000;
 /** Below this stage height the raid frames start collapsed, so the meter keeps a usable height. */
@@ -97,6 +98,7 @@ function ReplayPanel({ data, compact, rangePanel }: { data: ReplayData; compact:
   const plot = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState<StageFit | null>(null);
   const dense = useDenseStage(plot);
+  const view = useReplayRoom(data);
   const bounds = rangeWindow(range, data.durationMs);
   const { startMs, endMs } = bounds;
   const limitMs = overview && overview.timeline.cutoffMs !== null ? Math.min(endMs, analysedEndMs(overview)) : endMs;
@@ -142,7 +144,7 @@ function ReplayPanel({ data, compact, rangePanel }: { data: ReplayData; compact:
         onKeyDown={onKey}
       >
         <div className="replay-plot" ref={plot}>
-          <ReplayStage data={data} highlight={highlight} selectedEffect={selectedEffect} />
+          <ReplayStage data={data} highlight={highlight} selectedEffect={selectedEffect} view={view} />
           {fit && (
             <div className="hud-layout">
               <Meter hud={hud} bounds={{ startMs, endMs: limitMs }} defaultCollapsed={compact} />
@@ -157,7 +159,7 @@ function ReplayPanel({ data, compact, rangePanel }: { data: ReplayData; compact:
             </div>
           )}
         </div>
-        <ReplayControls data={data} bounds={bounds} limitMs={limitMs} compact={compact} />
+        <ReplayControls data={data} bounds={bounds} limitMs={limitMs} view={view} compact={compact} />
       </section>
     </>
   );

@@ -1876,6 +1876,15 @@ describe('replay', () => {
     expect(initialState().replay.allAuras).toBe(true);
   });
 
+  it('remembers the 3D view and opens in 2D without a valid stored one', () => {
+    expect(useApp.getState().replay.view).toBe('2d');
+    useApp.getState().setReplayView('3d');
+    expect(initialState().replay.view).toBe('3d');
+
+    localStorage.setItem('openlogs.replay', JSON.stringify({ view: '4d' }));
+    expect(initialState().replay.view).toBe('2d');
+  });
+
   it('remembers the meter settings and ignores invalid stored values', () => {
     expect(useApp.getState().replay.meter).toEqual({ category: 'damageDone', mode: 'cumulative', windowMs: 10_000 });
     useApp.getState().setReplayMeter({ category: 'healingDone', mode: 'window' });

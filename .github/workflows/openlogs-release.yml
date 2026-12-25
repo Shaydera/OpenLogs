@@ -57,6 +57,17 @@ jobs:
           path: ui/public/raid-maps/
           if-no-files-found: error
           retention-days: 1
+      - name: Take the uploaded raid rooms
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 .github/scripts/game-data-package.py download ui/public/raid-rooms --package raid-rooms
+      - uses: actions/upload-artifact@v4
+        with:
+          name: openlogs-raid-rooms
+          path: ui/public/raid-rooms/
+          if-no-files-found: error
+          retention-days: 1
       - name: Use a game data package uploaded today
         id: today
         continue-on-error: true
@@ -183,6 +194,10 @@ jobs:
           path: ui/public/raid-maps
       - uses: actions/download-artifact@v4
         with:
+          name: openlogs-raid-rooms
+          path: ui/public/raid-rooms
+      - uses: actions/download-artifact@v4
+        with:
           name: openlogs-images
           path: ui/images
       - name: Test frontend
@@ -242,6 +257,10 @@ jobs:
         with:
           name: openlogs-raid-maps
           path: ui/public/raid-maps
+      - uses: actions/download-artifact@v4
+        with:
+          name: openlogs-raid-rooms
+          path: ui/public/raid-rooms
       - uses: actions/download-artifact@v4
         with:
           name: openlogs-images
