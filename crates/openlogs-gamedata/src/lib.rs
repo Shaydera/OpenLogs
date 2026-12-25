@@ -44,7 +44,7 @@ pub use channel_spells::{ChannelSpellError, ChannelSpells};
 pub use creature_look::{CreatureLook, CreatureLookError, WornItem, creature_looks};
 pub use creature_model::{
     Attachment, Bone, BoneTracks, Clip, CreatureModel, CreaturePart, Loop, Movement, Track,
-    creature_model,
+    creature_model, skeleton_file,
 };
 pub use csv_columns::MissingColumn;
 pub use curated::{

@@ -77,6 +77,30 @@ pub fn model_file(data: &[u8]) -> Vec<u8> {
     .concat()
 }
 
+/// The model `data` with its bones, movements and attachments in a file of their own: first the
+/// model, then that file.
+pub fn split_model(data: &[u8], bone_file: u32) -> [Vec<u8>; 2] {
+    let with_lists = |lists: &[(usize, usize)]| {
+        let mut block = data.to_vec();
+        for &(at, from) in lists {
+            block[at..at + 8].copy_from_slice(&data[from..from + 8]);
+        }
+        block
+    };
+    let mut body = data.to_vec();
+    for at in [20, 28, 44, 240] {
+        put(&mut body, at, &[0; 8]);
+    }
+    let model = [model_file(&body), chunk(b"SKID", &bone_file.to_le_bytes())];
+    let bones = [
+        chunk(b"SKL1", &[0; 16]),
+        chunk(b"SKS1", &with_lists(&[(0, 20), (8, 28)])),
+        chunk(b"SKB1", &with_lists(&[(0, 44)])),
+        chunk(b"SKA1", &with_lists(&[(0, 240)])),
+    ];
+    [model.concat(), bones.concat()]
+}
+
 /// The triangle, drawn by `batches` batches with `textures` textures each.
 pub fn skin(batches: usize, textures: u16) -> Vec<u8> {
     let mut file = vec![0; 48];

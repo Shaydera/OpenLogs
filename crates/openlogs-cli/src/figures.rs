@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
-use openlogs_gamedata::{CreatureLook, Fetch, creature_looks, creature_model, prop_model};
+use openlogs_gamedata::{
+    CreatureLook, Fetch, creature_looks, creature_model, prop_model, skeleton_file,
+};
 
 use crate::figure_file::Figure;
 use crate::game_files::GameFiles;
@@ -38,7 +40,11 @@ pub fn build_figures(
 }
 
 fn build(files: &GameFiles<impl Fetch>, look: &CreatureLook) -> Result<Figure, Box<dyn Error>> {
-    let model = creature_model(&files.file(look.model)?)?;
+    let body = files.file(look.model)?;
+    let skeleton = skeleton_file(&body)?
+        .map(|file| files.file(file))
+        .transpose()?;
+    let model = creature_model(&body, skeleton)?;
     let skin = files.file(model.skin())?;
     let mut figure = Figure {
         parts: model.parts(&skin, &look.textures, |part| look.shows(part))?,
