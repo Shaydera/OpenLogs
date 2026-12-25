@@ -13,6 +13,8 @@ export interface RoomOptions {
   masks: number[];
   /** By creature ID. */
   models: Record<string, RaidModel>;
+  /** By class ID. */
+  players: Record<string, RaidModel>;
   index: StageIndex;
   /** More of the room can be drawn. */
   onChange(): void;
@@ -26,7 +28,7 @@ export interface RoomFrame {
   h: number;
   ratio: number;
   t: number;
-  /** The bosses among them are drawn as their models. */
+  /** Those with a model are drawn as it. */
   units: ShownUnit[];
   /** How long ago the shown kill ended, else `null`. */
   fallenForMs: number | null;
@@ -36,7 +38,7 @@ export interface OpenRoom {
   /** What `render` draws on; each opened room has its own. */
   canvas: HTMLCanvasElement;
   camera: StageCamera;
-  /** The index it was opened with, but each boss stays until its model has fallen. */
+  /** The index it was opened with, but each unit stays until its model has fallen. */
   readonly index: StageIndex;
   /** Whether parts of the room are still on their way. */
   readonly loading: boolean;
@@ -56,7 +58,7 @@ function canDraw(): boolean {
 }
 
 /** Loads a boss room. Rejects when that is not possible on this machine, the download fails or `signal` aborts it. */
-export async function openRoom({ room, masks, models, index, onChange, onLost, signal }: RoomOptions): Promise<OpenRoom> {
+export async function openRoom({ room, masks, models, players, index, onChange, onLost, signal }: RoomOptions): Promise<OpenRoom> {
   if (!canDraw()) throw new Error('WebGL 2 is not available');
   const meshes = readRoom(await loadPacked(room.file, signal));
   signal.throwIfAborted();
@@ -71,6 +73,7 @@ export async function openRoom({ room, masks, models, index, onChange, onLost, s
   const figures = roomFigures({
     units: index.units,
     models,
+    players,
     signal,
     addModel: (actor, model) => scene.addModel(actor, model),
     onLoaded() {
@@ -92,7 +95,7 @@ export async function openRoom({ room, masks, models, index, onChange, onLost, s
     render({ w, h, ratio, t, units, fallenForMs: sinceKillMs }) {
       const fallenForMs = sinceKillMs && Math.min(sinceKillMs, figures.longestFallMs);
       const shown = units.filter(({ stage }) => figures.bodyOf(stage.unit.actor));
-      // Only bosses ever move in the room, so without one of them only another view needs drawing.
+      // Only figures ever move in the room, so without one of them only another view needs drawing.
       const moment = shown.length > 0 && [t, `${fallenForMs}`, shown.map(({ stage }) => stage.unit.actor)];
       const wanted = JSON.stringify([camera.orbit, w, h, ratio, moment]);
       if (wanted === drawn) return;

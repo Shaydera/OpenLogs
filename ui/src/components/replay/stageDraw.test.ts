@@ -6,7 +6,7 @@ import type { EffectState } from './effects';
 import { type FlatGround, drawFlatGround, mapArtOnScreen } from './flatGround';
 import { nameplates } from './room/nameplates';
 import type { StageColors } from './stageColors';
-import { type DrawnPlates, HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, hitUnit, indexStage, placeUnits } from './stageDraw';
+import { type DrawnPlates, HUD_CAPTION_ROW_PX, type PlacedUnit, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, hitUnit, indexStage, placeUnits } from './stageDraw';
 import { flatView } from './stageView';
 
 const SHOWN_FLOOR = 2001;
@@ -220,7 +220,7 @@ describe('a boss with a model', () => {
   const placedAt = (playerAt: { sx: number; sy: number }) =>
     placeUnits(index, 500, filters, VIEW).placed.map((unit) =>
       unit.stage.unit.actor === boss
-        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { head: { x: 300, y: 50 }, halfWidth: 30 } }
+        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { head: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10 } }
         : { ...unit, ...playerAt },
     );
   const picked = (at: { x: number; y: number }, playerAt = { sx: 0, sy: 0 }) => hitUnit(placedAt(playerAt), at.x, at.y)?.stage.unit.actor;
@@ -241,5 +241,62 @@ describe('a boss with a model', () => {
 
   it('leaves the click to a player in front of it', () => {
     expect(picked({ x: 305, y: 200 }, { sx: 310, sy: 205 })).toBe(player);
+  });
+});
+
+describe('players with a figure', () => {
+  const [left, right, boss] = [1, 2, 10];
+  const index = indexStage({ ...replayFixture, tracks: [left, right, boss].map((actor) => still(actor, 100, 200)) }, null);
+  const standing = (x: number, height: number, halfWidth: number) => ({
+    sx: x,
+    sy: 300 - height,
+    foot: { x, y: 300, ring: null },
+    body: { head: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20 },
+  });
+  const spots = { [left]: { ...standing(290, 40, 8), depth: 9 }, [right]: { ...standing(310, 40, 8), depth: 9 }, [boss]: { ...standing(300, 200, 60), depth: 1 } };
+  const placed = placeUnits(index, 500, filters, VIEW).placed.map((unit) => ({ ...unit, ...spots[unit.stage.unit.actor] }));
+  const picked = (x: number, y: number) => hitUnit(placed, x, y)?.stage.unit.actor;
+
+  it('are picked before the boss they stand at, the nearer one first', () => {
+    expect([picked(297, 280), picked(303, 280)]).toEqual([left, right]);
+    expect(picked(300, 200)).toBe(boss);
+  });
+
+  it('have the rings of effects on the ground around their feet', () => {
+    const circles: number[] = [];
+    const view = { ...VIEW, circle: (x: number, y: number, radiusYd: number) => (circles.push(x, y, radiusYd), VIEW.circle(x, y, radiusYd)) };
+    const reached = { ...effectState({ type: 'ground', x: 0, y: 0 }), affected: [left] };
+    const calls = drawn((ctx) => drawStage(ctx, { ...frameOf(index), view, placed, effects: [reached, { ...reached }] }));
+
+    expect(circles.slice(6)).toEqual([100, 200, 1.4, 100, 200, 1.8]);
+    expect(calls.filter(({ name, args }) => name === 'arc' && args[0] === 290)).toEqual([]);
+  });
+
+  describe('with nameplates', () => {
+    const spec = { naturalWidth: 64, naturalHeight: 64 } as HTMLImageElement;
+    const plated = (units: PlacedUnit[], image: HTMLImageElement | null = spec) => {
+      let plates: DrawnPlates | null = null;
+      const calls = drawn((ctx) => (plates = drawStage(ctx, { ...frameOf(index), placed: units, image: () => image, drawPlates: nameplates() })));
+      const images = calls.flatMap(({ name, args }) => (name === 'drawImage' ? [args.slice(5) as number[]] : []));
+      const nameX = calls.find(({ name, args }) => name === 'fillText' && args[0] === 'Talwyn')!.args[1];
+      return { images, nameX, hit: plates!.hit };
+    };
+    const figure = placed.filter(({ stage }) => stage.unit.actor === left);
+
+    it('have their spec left of the health bar, whose place does not depend on the image', () => {
+      const { images, nameX } = plated(figure);
+
+      expect(images).toEqual([[290 - 38 - 3 - 22, 229, 22, 22]]);
+      expect(plated(figure, null).nameX).toBe(nameX);
+    });
+
+    it('are picked by their spec', () => {
+      expect(plated(figure).hit({ x: 235, y: 240 })).toBe(left);
+      expect(plated(figure).hit({ x: 225, y: 240 })).toBeNull();
+    });
+
+    it('shown as an icon do not have it twice', () => {
+      expect(plated(figure.map((unit) => ({ ...unit, body: null, foot: null }))).images).toHaveLength(1);
+    });
   });
 });

@@ -28,6 +28,8 @@ const RADIANS_PER_STEP = 0.12;
 export interface Body {
   heightYd: number;
   halfWidthYd: number;
+  /** The radius of the ring around its feet. */
+  ringYd: number;
 }
 type BodyOf = (actor: number) => Body | null;
 
@@ -160,15 +162,16 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
       const size = bodyOf(stage.unit.actor);
       const foot = above(0);
       if (foot.depth < NEAR_YD) return null;
-      const icon = above(size ? nameHeight(above, Math.min(size.heightYd, MAX_NAME_HEIGHT_YD)) : ICON_HEIGHT_YD[stage.unit.kind]);
+      const icon = above(size ? nameHeight(size, stage.unit.kind, above) : ICON_HEIGHT_YD[stage.unit.kind]);
       if (icon.depth < NEAR_YD) return null;
       const top = size && above(size.heightYd);
+      const scale = pxPerYard(foot.depth, h);
       return {
         x: icon.x,
         y: icon.y,
         depth: icon.depth,
-        foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.halfWidthYd ?? FOOT_RING_YD) },
-        body: size && top && { head: top.depth < NEAR_YD ? icon : top, halfWidth: size.halfWidthYd * pxPerYard(foot.depth, h) },
+        foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.ringYd ?? FOOT_RING_YD) },
+        body: size && top && { head: top.depth < NEAR_YD ? icon : top, halfWidth: size.halfWidthYd * scale, ringYd: size.ringYd, pxPerYard: scale },
       };
     },
     spot(x, y) {
@@ -186,8 +189,10 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
   };
 }
 
-/** The highest point of a boss up to `yards` whose name is not cut off by the upper edge of the stage. */
-function nameHeight(above: (yards: number) => { y: number; depth: number }, yards: number): number {
+/** Above a player's head; for any other the highest point of its body whose name is not cut off by the upper edge of the stage. */
+function nameHeight({ heightYd }: Body, kind: ReplayUnit['kind'], above: (yards: number) => { y: number; depth: number }): number {
+  if (kind === 'player') return heightYd;
+  const yards = Math.min(heightYd, MAX_NAME_HEIGHT_YD);
   const fits = (height: number) => {
     const { y, depth } = above(height);
     return depth >= NEAR_YD && y >= NAME_ROOM_PX;

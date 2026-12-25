@@ -9,6 +9,7 @@ const W = 1200;
 const H = 700;
 const room = { file: '', raid: 0, centre: [100, 200] as [number, number], floor: 0, radius: 80 };
 const flat: FloorMap = { heightAt: () => 0 };
+const bossStage = indexStage(replayFixture, null).units.find(({ unit }) => unit.kind === 'boss')!;
 const track = (actor: number, x: number, y: number): ReplayTrack => ({ actor, t: [0, 1000], x: [x, x], y: [y, y], facing: [0, 0], map: [1, 1] });
 
 function camera(floor: FloorMap = flat, bodyOf = (_: number): Body | null => null) {
@@ -67,8 +68,8 @@ describe('roomCamera', () => {
   });
 
   it('a tall boss keeps its name near the floor, a small one above its head', () => {
-    const [stage] = indexStage(replayFixture, null).units;
-    const spotOf = (heightYd: number) => camera(flat, () => ({ heightYd, halfWidthYd: 3 })).view(0).unit(stage, { x: 100, y: 200 })!;
+    const stage = bossStage;
+    const spotOf = (heightYd: number) => camera(flat, () => ({ heightYd, halfWidthYd: 3, ringYd: 3 })).view(0).unit(stage, { x: 100, y: 200 })!;
 
     expect(spotOf(40).y).toBe(spotOf(15).y);
     expect(spotOf(40).body!.head.y).toBeLessThan(spotOf(15).body!.head.y);
@@ -77,8 +78,8 @@ describe('roomCamera', () => {
   });
 
   it('the name of a tall boss slides down its body when the viewer comes close', () => {
-    const [stage] = indexStage(replayFixture, null).units;
-    const near = camera(flat, () => ({ heightYd: 40, halfWidthYd: 3 }));
+    const stage = bossStage;
+    const near = camera(flat, () => ({ heightYd: 40, halfWidthYd: 3, ringYd: 3 }));
     near.centre(stage, { x: 100, y: 200 }, 0);
     let previous = near.view(0).unit(stage, { x: 100, y: 200 })!.y;
     while (near.zoom(1.1, { x: W / 2, y: H / 2 })) {
@@ -89,6 +90,15 @@ describe('roomCamera', () => {
       expect(Math.abs(spot!.y - previous)).toBeLessThan(80);
       previous = spot!.y;
     }
+  });
+
+  it('the name of a player stays above the head, wherever that is on the stage', () => {
+    const [stage] = indexStage(replayFixture, null).units;
+    const near = camera(flat, () => ({ heightYd: 2, halfWidthYd: 0.5, ringYd: 1 }));
+    while (near.view(0).unit(stage, { x: 130, y: 200 })!.y >= 40) near.zoom(1.1, { x: W / 2, y: H });
+    const heads = Array.from({ length: 121 }, (_, i) => near.view(0).unit(stage, { x: 100 + i / 4, y: 200 })!);
+
+    for (const { y, body } of heads) expect(y).toBe(body!.head.y);
   });
 
   it('a spot behind the viewer is nowhere', () => {

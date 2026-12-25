@@ -36,6 +36,12 @@ describe('floorMap', () => {
     expect(heightInTheMiddle(square(40), square(2))).toBeCloseTo(2, 2);
   });
 
+  it('stands units on what covers the floor closely, but in shallow water', () => {
+    expect(heightInTheMiddle(square(0), square(0.4))).toBeCloseTo(0.4, 2);
+    expect(heightInTheMiddle(square(0.4), square(0))).toBeCloseTo(0.4, 2);
+    expect(heightInTheMiddle(square(0), square(0.4, { look: 'liquid' }))).toBeCloseTo(0, 2);
+  });
+
   it('stands nobody on a surface that faces down, unless it is a liquid', () => {
     expect(heightInTheMiddle(square(2, { down: true }))).toBeNull();
     expect(heightInTheMiddle(square(2, { down: true, look: 'liquid' }))).toBeCloseTo(2, 2);

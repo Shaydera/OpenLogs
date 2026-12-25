@@ -298,7 +298,7 @@ function mountStage(
     const enter = async () => {
       const module = await import('./room/openRoom');
       leaving.signal.throwIfAborted();
-      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], models: iconTables().raidRooms?.models ?? {}, index, onChange: invalidate, onLost: fail, signal: leaving.signal });
+      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], models: iconTables().raidRooms?.models ?? {}, players: iconTables().raidRooms?.players ?? {}, index, onChange: invalidate, onLost: fail, signal: leaving.signal });
       if (leaving.signal.aborted) {
         opened.dispose();
         return;

@@ -6,7 +6,7 @@ import { type StageIndex, indexStage, placeUnit } from '../stageDraw';
 import { type RoomFrame, type RoomOptions, openRoom } from './openRoom';
 import type { RoomScene } from './roomScene';
 
-const BOSS = 10;
+const [PLAYER, OTHER_PLAYER, BOSS] = [1, 2, 10];
 const answers = vi.hoisted(() => new Map<string, () => Promise<ArrayBuffer>>());
 const downloaded = async () => new ArrayBuffer(0);
 const scene = { loading: false, addModel: vi.fn(), render: vi.fn<RoomScene['render']>(), dispose: vi.fn() };
@@ -34,6 +34,7 @@ const open = (options: Partial<RoomOptions> = {}) =>
     room: { file: 'a.room', raid: 1, centre: [100, 200], floor: 0, radius: 80 },
     masks: [],
     models: { 250075: { file: 'gorvath.model', scale: 2 } },
+    players: {},
     index,
     onChange: vi.fn(),
     onLost: vi.fn(),
@@ -149,5 +150,73 @@ describe('the bosses of a room', () => {
     await vi.waitFor(() => expect(standing.bodyOf(BOSS)).not.toBeNull());
     standing.render(frameAt(1000, Infinity));
     expect(shownFigures()[0].dead).toBe(false);
+  });
+});
+
+describe('the players of a room', () => {
+  const PALADIN = 2;
+  const players = { [PALADIN]: { file: 'paladin.model', scale: 0.5 } };
+  const paladins = (deaths: Partial<ReplayDeath>[]) =>
+    indexStage(
+      {
+        ...replayFixture,
+        units: replayFixture.units.map((unit) => ({ ...unit, classId: unit.kind === 'player' ? PALADIN : null })),
+        tracks: [PLAYER, OTHER_PLAYER].map((actor) => ({ actor, t: [0, 1000], x: [100, 100], y: [200, 200], facing: [0, 0], map: [0, 0] })),
+        deaths: deaths as ReplayDeath[],
+      },
+      null,
+    );
+  const framed = (shown: StageIndex, t: number): RoomFrame => ({ ...frameAt(t), units: shown.units.map((stage) => ({ stage, at: placeUnit(stage, t)! })) });
+  const heightOfFeet = (bones: Float32Array) => bones[11];
+
+  beforeEach(() => {
+    answers.set('paladin.model', downloaded);
+  });
+
+  it('stand in it as the figure of their class, in its true size', async () => {
+    const room = await open({ players, models: { 250075: { file: 'paladin.model', scale: 0.5 } } });
+    await vi.waitFor(() => expect(room.bodyOf(BOSS)).not.toBeNull());
+
+    expect(room.bodyOf(PLAYER)?.heightYd).toBeCloseTo(2, 1);
+    expect(room.bodyOf(BOSS)?.heightYd).toBeCloseTo(5, 1);
+  });
+
+  it('of one class share the download but not the pose', async () => {
+    const download = vi.fn(downloaded);
+    answers.set('paladin.model', download);
+    const shown = paladins([{ actor: OTHER_PLAYER, t: 100, until: null }]);
+    const room = await open({ players, index: shown });
+    await vi.waitFor(() => expect(room.bodyOf(OTHER_PLAYER)).not.toBeNull());
+    room.render(framed(shown, 900));
+
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(shownFigures().map(({ actor, dead, bones }) => [actor, dead, heightOfFeet(bones)])).toEqual([
+      [PLAYER, false, 0],
+      [OTHER_PLAYER, true, -0.5],
+    ]);
+  });
+
+  it('stand again once they are brought back, also when the replay jumps', async () => {
+    const shown = paladins([{ actor: PLAYER, t: 100, until: 600 }]);
+    const room = await open({ players, index: shown });
+    await vi.waitFor(() => expect(room.bodyOf(PLAYER)).not.toBeNull());
+    const at = (t: number) => {
+      room.render(framed(shown, t));
+      const [{ dead, bones }] = shownFigures();
+      return [dead, heightOfFeet(bones)];
+    };
+
+    expect([500, 700, 500].map(at)).toEqual([
+      [true, -0.5],
+      [false, 0],
+      [true, -0.5],
+    ]);
+  });
+
+  it('keep their icons when no figure is listed for their class', async () => {
+    const room = await open({ players: { 5: players[PALADIN] } });
+    await vi.waitFor(() => expect(room.bodyOf(BOSS)).not.toBeNull());
+
+    expect(room.bodyOf(PLAYER)).toBeNull();
   });
 });

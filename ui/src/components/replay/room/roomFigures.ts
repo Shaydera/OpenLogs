@@ -11,8 +11,9 @@ import type { Body } from './roomView';
 
 /** Smaller bosses would get lost among the players' icons. */
 const MIN_HEIGHT_YD = 5;
-/** Spread wings make a boss no easier to aim at. */
+/** Spread wings make a unit no easier to aim at. */
 const MAX_WIDTH_SHARE = 1 / 3;
+const PLAYER_RING_YD = 1;
 
 interface Figure {
   model: FigureModel;
@@ -23,6 +24,13 @@ interface Figure {
   diesInKill: boolean;
   fallMs: number;
   goneAfterMs: number;
+}
+
+type SizedModel = { model: FigureModel } & ReturnType<typeof sizeOf>;
+
+function readSized(bytes: ArrayBuffer): SizedModel {
+  const model = readFigure(bytes);
+  return { model, ...sizeOf(model) };
 }
 
 export interface RoomFigures {
@@ -38,30 +46,32 @@ interface RoomFiguresOptions {
   units: StageUnit[];
   /** By creature ID. */
   models: Record<string, RaidModel>;
+  /** By class ID. */
+  players: Record<string, RaidModel>;
   signal: AbortSignal;
   /** Throws when the model cannot be drawn. */
   addModel(actor: number, model: FigureModel): void;
   onLoaded(): void;
 }
 
-/** Loads the models of the bosses among `units`, each on its own; one that fails stays away. */
-export function roomFigures({ units, models, signal, addModel, onLoaded }: RoomFiguresOptions): RoomFigures {
+/** Loads the models of the bosses and players among `units`, each on its own; one that fails stays away. */
+export function roomFigures({ units, models, players, signal, addModel, onLoaded }: RoomFiguresOptions): RoomFigures {
   const figures = new Map<number, Figure>();
-  const files = new Map<string, Promise<FigureModel>>();
+  const files = new Map<string, Promise<SizedModel>>();
   const load = (file: string) => {
-    const loading = files.get(file) ?? loadPacked(file, signal).then(readFigure);
+    const loading = files.get(file) ?? loadPacked(file, signal).then(readSized);
     files.set(file, loading);
     return loading;
   };
 
   for (const stage of units) {
-    const { actor, npcId } = stage.unit;
-    const listed = npcId === null ? undefined : models[npcId];
+    const { actor, kind, npcId, classId } = stage.unit;
+    const listed = kind === 'player' ? players[classId ?? ''] : models[npcId ?? ''];
     if (!listed) continue;
-    const add = (model: FigureModel) => {
+    const add = (sized: SizedModel) => {
       if (signal.aborted) return;
-      const figure = figureOf(stage, model, listed.scale);
-      addModel(actor, model);
+      const figure = figureOf(stage, sized, listed.scale);
+      addModel(actor, sized.model);
       figures.set(actor, figure);
       onLoaded();
     };
@@ -87,17 +97,18 @@ export function roomFigures({ units, models, signal, addModel, onLoaded }: RoomF
   };
 }
 
-function figureOf(stage: StageUnit, model: FigureModel, listedScale: number): Figure {
-  const { height, halfWidth } = sizeOf(model);
-  const scale = Math.max(listedScale, MIN_HEIGHT_YD / height);
+function figureOf(stage: StageUnit, { model, height, halfWidth }: SizedModel, listedScale: number): Figure {
+  const isPlayer = stage.unit.kind === 'player';
+  const scale = isPlayer ? listedScale : Math.max(listedScale, MIN_HEIGHT_YD / height);
   const heightYd = height * scale;
+  const halfWidthYd = Math.min(halfWidth * scale, heightYd * MAX_WIDTH_SHARE);
   const fallMs = model.clips.find(({ movement }) => movement === 'death')?.lengthMs ?? 0;
   const lastDeath = stage.deaths.at(-1);
   const staysDead = lastDeath?.until === null;
   return {
     model,
     scale,
-    body: { heightYd, halfWidthYd: Math.min(halfWidth * scale, heightYd * MAX_WIDTH_SHARE) },
+    body: { heightYd, halfWidthYd, ringYd: isPlayer ? PLAYER_RING_YD : halfWidthYd },
     poseAt: motionOf(stage.track, stage.deaths, model.clips, scale),
     diesInKill: staysDead || fallsAtTheEnd(stage),
     fallMs,
