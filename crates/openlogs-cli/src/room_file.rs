@@ -10,14 +10,14 @@
 use std::array;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::{self, Write};
+use std::io;
 
-use flate2::Compression;
-use flate2::write::GzEncoder;
 use openlogs_gamedata::{
     Corner, Ground, LiquidKind, Look, Material, Mix, PLAIN, Place, PropPart, Triangle, shares,
 };
 use serde::Serialize;
+
+use crate::mesh_file::{Bounds, Data, Mesh, MeshHeader, MeshMix, packed};
 
 /// Yards below and above the floor that belong to the room.
 const BELOW: f32 = 60.0;
@@ -55,73 +55,9 @@ struct Prop {
     model_yd: f32,
 }
 
-#[derive(Clone)]
-struct Mesh {
-    textures: Vec<u32>,
-    mix: MeshMix,
-    look: Look,
-    two_sided: bool,
-    strength: f32,
-    places: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    uvs: Vec<Vec<[f32; 2]>>,
-    colors: Vec<[u8; 4]>,
-    weights: Option<Vec<[u8; 4]>>,
-    weight_map: Option<Vec<[u8; 4]>>,
-    triangles: Vec<[u32; 3]>,
-    instances: Option<Vec<Place>>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum MeshMix {
-    Single,
-    Overlay,
-    /// Up to four textures, as strong as each corner says.
-    Weights,
-    /// Up to four textures, as strong as the mesh's weight map says.
-    Ground,
-}
-
 #[derive(Serialize)]
 struct Header {
     meshes: Vec<MeshHeader>,
-}
-
-/// Where the parts of a mesh start in the data, in bytes; every start is a multiple of 4.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct MeshHeader {
-    vertices: usize,
-    /// Four `u16`, the last one unused: steps of `size` / 65535 from `origin`.
-    position: usize,
-    origin: [f32; 3],
-    size: f32,
-    /// Four `i8`, the last one unused.
-    normal: usize,
-    /// Two `f32` for each texture. The ground's textures share one, which runs from 0 to
-    /// [`openlogs_gamedata::GROUND_REPEATS`] across the weight map.
-    uvs: Vec<usize>,
-    /// Red, green and blue, 127 for a texture shown as it is, and how much of an `overlay`'s
-    /// first texture covers the second; four `u8`, as are `weights`.
-    color: usize,
-    weights: Option<usize>,
-    /// 64 rows of 64 times four `u8`.
-    weight_map: Option<usize>,
-    /// `u32` if `wide`, else `u16`.
-    indices: usize,
-    count: usize,
-    wide: bool,
-    /// `null` for a layer without a texture, or with one that could not be exported.
-    textures: Vec<Option<u32>>,
-    mix: MeshMix,
-    look: &'static str,
-    two_sided: bool,
-    /// 0 to 1: how much of a `blend` or `glow` shows.
-    strength: f32,
-    /// Twelve `f32` each: the rows of a 3 × 4 matrix.
-    instances: Option<usize>,
-    instance_count: usize,
 }
 
 /// The corners without the texture places of layers that show nowhere between them, so that these
@@ -367,14 +303,7 @@ impl RoomBuilder {
             .iter()
             .map(|mesh| data.add(mesh, missing))
             .collect();
-        let mut header = serde_json::to_vec(&Header { meshes })?;
-        header.resize(header.len().next_multiple_of(4), b' ');
-
-        let mut file = GzEncoder::new(Vec::new(), Compression::best());
-        file.write_all(&(header.len() as u32).to_le_bytes())?;
-        file.write_all(&header)?;
-        file.write_all(&data.0)?;
-        file.finish()
+        packed(&Header { meshes }, &data)
     }
 
     fn meshes(&self) -> Vec<Cow<'_, Mesh>> {
@@ -501,155 +430,13 @@ fn scale(place: &Place) -> f32 {
     (x * x + y * y + z * z).sqrt()
 }
 
-struct Bounds {
-    min: [f32; 3],
-    max: [f32; 3],
-}
-
-impl Bounds {
-    fn of<'a>(places: impl IntoIterator<Item = &'a [f32; 3]>) -> Self {
-        let mut bounds = Self {
-            min: [f32::INFINITY; 3],
-            max: [f32::NEG_INFINITY; 3],
-        };
-        for place in places {
-            bounds.min = array::from_fn(|axis| bounds.min[axis].min(place[axis]));
-            bounds.max = array::from_fn(|axis| bounds.max[axis].max(place[axis]));
-        }
-        bounds
-    }
-
-    fn longest(&self) -> f32 {
-        (0..3)
-            .map(|axis| self.max[axis] - self.min[axis])
-            .fold(0.0, f32::max)
-    }
-}
-
-#[derive(Default)]
-struct Data(Vec<u8>);
-
-impl Data {
-    fn add(&mut self, mesh: &Mesh, missing: &BTreeSet<u32>) -> MeshHeader {
-        let bounds = Bounds::of(&mesh.places);
-        let size = bounds.longest().max(f32::EPSILON);
-        let steps = |place: &[f32; 3]| -> [u16; 4] {
-            array::from_fn(|axis| match axis {
-                3 => 0,
-                _ => ((place[axis] - bounds.min[axis]) / size * f32::from(u16::MAX)).round() as u16,
-            })
-        };
-        let textures: Vec<Option<u32>> = mesh
-            .textures
-            .iter()
-            .map(|texture| (*texture != 0 && !missing.contains(texture)).then_some(*texture))
-            .collect();
-        let shown = array::from_fn(|layer| textures.get(layer).is_some_and(Option::is_some));
-        let shared_out = |weights: &Vec<[u8; 4]>| -> Vec<u8> {
-            let shared = weights.iter().map(|&weights| shares(weights, shown));
-            shared.flatten().collect()
-        };
-        let wide = mesh.places.len() >= usize::from(u16::MAX);
-        let corners = mesh.triangles.as_flattened();
-        MeshHeader {
-            vertices: mesh.places.len(),
-            position: self.put(
-                mesh.places
-                    .iter()
-                    .flat_map(steps)
-                    .flat_map(u16::to_le_bytes),
-            ),
-            origin: bounds.min,
-            size,
-            normal: self.put(
-                mesh.normals
-                    .iter()
-                    .flat_map(|normal| packed_normal(*normal)),
-            ),
-            uvs: mesh
-                .uvs
-                .iter()
-                .map(|uvs| {
-                    self.put(
-                        uvs.as_flattened()
-                            .iter()
-                            .flat_map(|part| part.to_le_bytes()),
-                    )
-                })
-                .collect(),
-            color: self.put(mesh.colors.iter().copied().flatten()),
-            weights: mesh
-                .weights
-                .as_ref()
-                .map(|weights| self.put(shared_out(weights))),
-            weight_map: mesh
-                .weight_map
-                .as_ref()
-                .map(|weights| self.put(shared_out(weights))),
-            indices: if wide {
-                self.put(corners.iter().flat_map(|corner| corner.to_le_bytes()))
-            } else {
-                self.put(
-                    corners
-                        .iter()
-                        .flat_map(|&corner| (corner as u16).to_le_bytes()),
-                )
-            },
-            count: corners.len(),
-            wide,
-            textures,
-            mix: mesh.mix,
-            look: look_name(mesh.look),
-            two_sided: mesh.two_sided,
-            strength: mesh.strength,
-            instances: mesh.instances.as_ref().map(|places| {
-                self.put(
-                    places
-                        .iter()
-                        .flat_map(|place| place.0.as_flattened())
-                        .flat_map(|part| part.to_le_bytes()),
-                )
-            }),
-            instance_count: mesh.instances.as_ref().map_or(0, Vec::len),
-        }
-    }
-
-    fn put(&mut self, bytes: impl IntoIterator<Item = u8>) -> usize {
-        self.0.resize(self.0.len().next_multiple_of(4), 0);
-        let start = self.0.len();
-        self.0.extend(bytes);
-        start
-    }
-}
-
-fn packed_normal(normal: [f32; 3]) -> [u8; 4] {
-    let length = normal.iter().map(|part| part * part).sum::<f32>().sqrt();
-    array::from_fn(|axis| match normal.get(axis) {
-        Some(part) if length > 0.0 => {
-            ((part / length * f32::from(i8::MAX)).round() as i8).cast_unsigned()
-        }
-        _ => 0,
-    })
-}
-
-fn look_name(look: Look) -> &'static str {
-    match look {
-        Look::Solid => "solid",
-        Look::CutOut => "cutOut",
-        Look::Blend => "blend",
-        Look::Glow => "glow",
-        Look::Liquid => "liquid",
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
 
-    use flate2::read::GzDecoder;
     use serde_json::Value;
 
     use super::*;
+    use crate::mesh_file;
 
     const CENTRE: [f32; 2] = [1000.0, 500.0];
     const FLOOR: f32 = 40.0;
@@ -708,15 +495,8 @@ mod tests {
 
     /// The header's meshes and the data after it.
     fn unpacked(file: &[u8]) -> (Vec<Value>, Vec<u8>) {
-        let mut bytes = Vec::new();
-        GzDecoder::new(file).read_to_end(&mut bytes).unwrap();
-        let length = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
-        let header: Value = serde_json::from_slice(&bytes[4..4 + length]).unwrap();
-        assert_eq!(length % 4, 0);
-        (
-            header["meshes"].as_array().unwrap().clone(),
-            bytes.split_off(4 + length),
-        )
+        let (header, data) = mesh_file::testing::unpacked(file);
+        (header["meshes"].as_array().unwrap().clone(), data)
     }
 
     fn meshes(room: &RoomBuilder) -> Vec<Value> {

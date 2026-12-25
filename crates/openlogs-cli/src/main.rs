@@ -7,10 +7,13 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use openlogs_index::{index_file, load_or_build, map_log};
 
+mod boss_file;
+mod boss_models;
 mod format;
 mod game_data;
 mod game_files;
 mod inspect;
+mod mesh_file;
 mod minimap_tile;
 mod out_dir;
 mod raid_maps;
