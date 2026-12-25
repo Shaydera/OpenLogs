@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayDeath } from '../../../api/types';
-import { bossFixture } from '../../../test/bossFixture';
+import { figureFixture } from '../../../test/figureFixture';
 import { replayFixture } from '../../../test/replayFixture';
 import { type StageIndex, indexStage, placeUnit } from '../stageDraw';
 import { type RoomFrame, type RoomOptions, openRoom } from './openRoom';
@@ -12,7 +12,7 @@ const downloaded = async () => new ArrayBuffer(0);
 const scene = { loading: false, addModel: vi.fn(), render: vi.fn<RoomScene['render']>(), dispose: vi.fn() };
 vi.mock('./roomScene', () => ({ roomScene: () => scene }));
 vi.mock('./roomFile', async (importOriginal) => ({ ...(await importOriginal<typeof import('./roomFile')>()), loadPacked: (file: string) => answers.get(file)!(), readRoom: () => [] }));
-vi.mock('./bossFile', () => ({ readBoss: () => bossFixture }));
+vi.mock('./figureFile', () => ({ readFigure: () => figureFixture }));
 
 const index = indexStage(replayFixture, null);
 const frameAt = (t: number, fallenForMs: number | null = null): RoomFrame => ({
@@ -26,14 +26,14 @@ const frameAt = (t: number, fallenForMs: number | null = null): RoomFrame => ({
   }),
   fallenForMs,
 });
-const shownBosses = () => scene.render.mock.lastCall![1];
+const shownFigures = () => scene.render.mock.lastCall![1];
 
 const leaving = { current: new AbortController() };
 const open = (options: Partial<RoomOptions> = {}) =>
   openRoom({
     room: { file: 'a.room', raid: 1, centre: [100, 200], floor: 0, radius: 80 },
     masks: [],
-    models: { 250075: { file: 'gorvath.boss', scale: 2 } },
+    models: { 250075: { file: 'gorvath.model', scale: 2 } },
     index,
     onChange: vi.fn(),
     onLost: vi.fn(),
@@ -44,7 +44,7 @@ const open = (options: Partial<RoomOptions> = {}) =>
 beforeEach(() => {
   leaving.current = new AbortController();
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ getExtension: () => null } as never);
-  answers.set('a.room', downloaded).set('gorvath.boss', downloaded);
+  answers.set('a.room', downloaded).set('gorvath.model', downloaded);
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -54,33 +54,33 @@ afterEach(() => {
 describe('the bosses of a room', () => {
   it('stand in it as their models once those are there', async () => {
     let arrive = (_: ArrayBuffer) => {};
-    answers.set('gorvath.boss', () => new Promise((resolve) => (arrive = resolve)));
+    answers.set('gorvath.model', () => new Promise((resolve) => (arrive = resolve)));
     const changed = vi.fn();
     const room = await open({ onChange: changed });
     room.render(frameAt(500));
     expect(room.bodyOf(BOSS)).toBeNull();
-    expect(shownBosses()).toEqual([]);
+    expect(shownFigures()).toEqual([]);
 
     arrive(new ArrayBuffer(0));
     await vi.waitFor(() => expect(changed).toHaveBeenCalled());
     room.render(frameAt(500));
     expect(room.bodyOf(BOSS)?.heightYd).toBeCloseTo(8, 1);
-    expect(shownBosses()).toMatchObject([{ actor: BOSS, dead: false }]);
+    expect(shownFigures()).toMatchObject([{ actor: BOSS, dead: false }]);
   });
 
   it('are at least five yards tall', async () => {
-    const room = await open({ models: { 250075: { file: 'gorvath.boss', scale: 0.5 } } });
+    const room = await open({ models: { 250075: { file: 'gorvath.model', scale: 0.5 } } });
     await vi.waitFor(() => expect(room.bodyOf(BOSS)?.heightYd).toBeCloseTo(5, 1));
   });
 
   it('keep their portraits when a model does not load', async () => {
-    answers.set('gorvath.boss', () => Promise.reject(new Error('HTTP 404')));
+    answers.set('gorvath.model', () => Promise.reject(new Error('HTTP 404')));
     const room = await open();
     await new Promise((resolve) => setTimeout(resolve));
     room.render(frameAt(500));
 
     expect(room.bodyOf(BOSS)).toBeNull();
-    expect(shownBosses()).toEqual([]);
+    expect(shownFigures()).toEqual([]);
   });
 
   it('keep their portraits when a model cannot be drawn', async () => {
@@ -96,7 +96,7 @@ describe('the bosses of a room', () => {
 
   it('are not added to a room that was left while they loaded', async () => {
     let arrive = (_: ArrayBuffer) => {};
-    answers.set('gorvath.boss', () => new Promise((resolve) => (arrive = resolve)));
+    answers.set('gorvath.model', () => new Promise((resolve) => (arrive = resolve)));
     await open();
     leaving.current.abort();
     arrive(new ArrayBuffer(0));
@@ -132,7 +132,7 @@ describe('the bosses of a room', () => {
     const falling = await open({ index: { ...index, units: [dying] } });
     await vi.waitFor(() => expect(falling.bodyOf(BOSS)).not.toBeNull());
     falling.render({ ...frameAt(1000, Infinity), units: [{ stage: dying, at }] });
-    expect(shownBosses()[0].dead).toBe(true);
+    expect(shownFigures()[0].dead).toBe(true);
     expect(falling.longestFallMs).toBe(3000);
 
     scene.render.mockClear();
@@ -148,6 +148,6 @@ describe('the bosses of a room', () => {
     const standing = await open();
     await vi.waitFor(() => expect(standing.bodyOf(BOSS)).not.toBeNull());
     standing.render(frameAt(1000, Infinity));
-    expect(shownBosses()[0].dead).toBe(false);
+    expect(shownFigures()[0].dead).toBe(false);
   });
 });

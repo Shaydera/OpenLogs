@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bossFixture } from '../../../test/bossFixture';
-import { bonePlaces, sizeOf } from './bossPose';
+import { figureFixture } from '../../../test/figureFixture';
+import { bonePlaces, sizeOf } from './figurePose';
 import type { ClipPoint, Pose } from './motion';
 
 const only = (movement: ClipPoint['movement'], atMs = 0): Pose => ({ now: { movement, atMs }, before: null, share: 1 });
@@ -15,35 +15,35 @@ function carried(rows: Float32Array, bone: number, [x, y, z]: number[]): number[
 }
 const near = (point: number[]) => point.map((value) => expect.closeTo(value, 2));
 
-describe('the bones of a boss', () => {
+describe('the bones of a figure', () => {
   it('leave the model as it is while nothing moves them', () => {
-    expect(carried(bonePlaces(bossFixture, only('stand'), 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 4]));
+    expect(carried(bonePlaces(figureFixture, only('stand'), 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 4]));
   });
 
   it('turn around their own place, and halfway between two moments by half', () => {
-    expect(carried(bonePlaces(bossFixture, only('walk', 1000), 0, root), 1, [0, 0, 4])).toEqual(near([0, 2, 2]));
-    expect(carried(bonePlaces(bossFixture, only('walk', 500), 0, root), 1, [0, 0, 4])).toEqual(near([0, 1.41, 3.41]));
+    expect(carried(bonePlaces(figureFixture, only('walk', 1000), 0, root), 1, [0, 0, 4])).toEqual(near([0, 2, 2]));
+    expect(carried(bonePlaces(figureFixture, only('walk', 500), 0, root), 1, [0, 0, 4])).toEqual(near([0, 1.41, 3.41]));
   });
 
   it('go along with what they hang on', () => {
-    expect(carried(bonePlaces(bossFixture, only('death'), 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 3]));
+    expect(carried(bonePlaces(figureFixture, only('death'), 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 3]));
   });
 
   it('pass from one movement to the next', () => {
     const halfway: Pose = { now: { movement: 'death', atMs: 0 }, before: { movement: 'stand', atMs: 0 }, share: 0.5 };
-    expect(carried(bonePlaces(bossFixture, halfway, 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 3.5]));
+    expect(carried(bonePlaces(figureFixture, halfway, 0, root), 1, [0, 0, 4])).toEqual(near([0, 0, 3.5]));
   });
 
   it('keep up what goes on beside every movement', () => {
-    expect(carried(bonePlaces(bossFixture, only('stand'), 250, root), 0, [1, 0, 0])).toEqual(near([1.5, 0, 0]));
+    expect(carried(bonePlaces(figureFixture, only('stand'), 250, root), 0, [1, 0, 0])).toEqual(near([1.5, 0, 0]));
   });
 
-  it('stand where the boss does, turned and as big as it is', () => {
+  it('stand where the unit does, turned and as big as it is', () => {
     const west = { at: [10, 20, 5] as [number, number, number], facing: Math.PI / 2, scale: 3 };
-    expect(carried(bonePlaces(bossFixture, only('stand'), 0, west), 0, [1, 0, 1])).toEqual(near([10, 23, 8]));
+    expect(carried(bonePlaces(figureFixture, only('stand'), 0, west), 0, [1, 0, 1])).toEqual(near([10, 23, 8]));
   });
 });
 
-it('the size of a boss is that of its standing model', () => {
-  expect(sizeOf(bossFixture).height).toBeCloseTo(4, 2);
+it('the size of a figure is that of its standing model', () => {
+  expect(sizeOf(figureFixture).height).toBeCloseTo(4, 2);
 });

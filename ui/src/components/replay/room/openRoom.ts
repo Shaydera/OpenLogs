@@ -1,9 +1,9 @@
-import type { RaidBossModel, RaidRoom } from '../../../api/types';
+import type { RaidModel, RaidRoom } from '../../../api/types';
 import type { StageCamera } from '../stageCamera';
 import { type DrawPlates, type ShownUnit, type StageIndex, withUnits } from '../stageDraw';
 import { floorMap } from './floorMap';
 import { nameplates } from './nameplates';
-import { roomBosses } from './roomBosses';
+import { roomFigures } from './roomFigures';
 import { loadPacked, readRoom } from './roomFile';
 import { roomScene } from './roomScene';
 import { type Body, roomCamera } from './roomView';
@@ -12,7 +12,7 @@ export interface RoomOptions {
   room: RaidRoom;
   masks: number[];
   /** By creature ID. */
-  models: Record<string, RaidBossModel>;
+  models: Record<string, RaidModel>;
   index: StageIndex;
   /** More of the room can be drawn. */
   onChange(): void;
@@ -68,17 +68,17 @@ export async function openRoom({ room, masks, models, index, onChange, onLost, s
     onChange();
   };
   let shownIndex = index;
-  const bosses = roomBosses({
+  const figures = roomFigures({
     units: index.units,
     models,
     signal,
     addModel: (actor, model) => scene.addModel(actor, model),
     onLoaded() {
-      shownIndex = withUnits(index, index.units.map((stage) => ({ ...stage, goneAfterMs: bosses.goneAfterMs(stage) })));
+      shownIndex = withUnits(index, index.units.map((stage) => ({ ...stage, goneAfterMs: figures.goneAfterMs(stage) })));
       redraw();
     },
   });
-  const camera = roomCamera(room, index, floorMap(meshes, room.radius), bosses.bodyOf);
+  const camera = roomCamera(room, index, floorMap(meshes, room.radius), figures.bodyOf);
   const scene = roomScene(canvas, { meshes, masks: new Set(masks), level: camera.level, onChange: redraw, onLost });
   return {
     canvas,
@@ -90,19 +90,19 @@ export async function openRoom({ room, masks, models, index, onChange, onLost, s
       return scene.loading;
     },
     render({ w, h, ratio, t, units, fallenForMs: sinceKillMs }) {
-      const fallenForMs = sinceKillMs && Math.min(sinceKillMs, bosses.longestFallMs);
-      const shown = units.filter(({ stage }) => bosses.bodyOf(stage.unit.actor));
+      const fallenForMs = sinceKillMs && Math.min(sinceKillMs, figures.longestFallMs);
+      const shown = units.filter(({ stage }) => figures.bodyOf(stage.unit.actor));
       // Only bosses ever move in the room, so without one of them only another view needs drawing.
       const moment = shown.length > 0 && [t, `${fallenForMs}`, shown.map(({ stage }) => stage.unit.actor)];
       const wanted = JSON.stringify([camera.orbit, w, h, ratio, moment]);
       if (wanted === drawn) return;
       drawn = wanted;
-      const bodies = bosses.shown(shown, t, fallenForMs, (unit) => camera.placeOf(unit, t));
+      const bodies = figures.shown(shown, t, fallenForMs, (unit) => camera.placeOf(unit, t));
       scene.render(camera.orbit, bodies, w, h, ratio);
     },
-    bodyOf: bosses.bodyOf,
+    bodyOf: figures.bodyOf,
     get longestFallMs() {
-      return bosses.longestFallMs;
+      return figures.longestFallMs;
     },
     drawPlates: nameplates(),
     dispose: scene.dispose,

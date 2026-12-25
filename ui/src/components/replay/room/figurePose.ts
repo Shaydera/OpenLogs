@@ -1,4 +1,4 @@
-import type { BoneTrack, BossModel } from './bossFile';
+import type { BoneTrack, FigureModel } from './figureFile';
 import type { ClipPoint, Pose } from './motion';
 import type { RoomPoint } from './orbit';
 
@@ -11,7 +11,7 @@ const LOCAL_NUMBERS = 10;
 const LOCAL_START = { move: 0, turn: 3, scale: 7 };
 const AT_REST = [0, 0, 0, 0, 0, 0, 1, 1, 1, 1];
 
-export interface BossPlace {
+export interface FigurePlace {
   at: RoomPoint;
   /** Radians, 0 north and growing to the west. */
   facing: number;
@@ -19,8 +19,8 @@ export interface BossPlace {
   scale: number;
 }
 
-/** What each bone does to the resting model's points to put them where the boss is. `loopMs` is the time of what goes on beside every movement. */
-export function bonePlaces(model: BossModel, { now, before, share }: Pose, loopMs: number, place: BossPlace): Float32Array<ArrayBuffer> {
+/** What each bone does to the resting model's points to put them where the figure is. `loopMs` is the time of what goes on beside every movement. */
+export function bonePlaces(model: FigureModel, { now, before, share }: Pose, loopMs: number, place: FigurePlace): Float32Array<ArrayBuffer> {
   const { skeleton, loops } = model;
   const locals = localsAt(model, now);
   if (before) mix(localsAt(model, before), locals, share);
@@ -36,7 +36,7 @@ export function bonePlaces(model: BossModel, { now, before, share }: Pose, loopM
 }
 
 /** How tall the standing model is, and how far it reaches to its narrower sides; yards at scale 1. */
-export function sizeOf(model: BossModel): { height: number; halfWidth: number } {
+export function sizeOf(model: FigureModel): { height: number; halfWidth: number } {
   const standing: Pose = { now: { movement: 'stand', atMs: 0 }, before: null, share: 1 };
   const rows = bonePlaces(model, standing, 0, { at: [0, 0, 0], facing: 0, scale: 1 });
   const reach = [0, 0, 0];
@@ -56,7 +56,7 @@ export function sizeOf(model: BossModel): { height: number; halfWidth: number } 
   return { height: reach[2], halfWidth: Math.min(reach[0], reach[1]) };
 }
 
-function localsAt({ skeleton, clips }: BossModel, { movement, atMs }: ClipPoint): Float32Array {
+function localsAt({ skeleton, clips }: FigureModel, { movement, atMs }: ClipPoint): Float32Array {
   const locals = new Float32Array(skeleton.length * LOCAL_NUMBERS);
   for (let bone = 0; bone < skeleton.length; bone++) locals.set(AT_REST, bone * LOCAL_NUMBERS);
   applyTracks(clips.find((clip) => clip.movement === movement)?.tracks ?? [], atMs, locals);
@@ -111,7 +111,7 @@ function matrixAround(pivot: RoomPoint, local: Float32Array): number[] {
   });
 }
 
-function rootOf({ at, facing, scale }: BossPlace): number[] {
+function rootOf({ at, facing, scale }: FigurePlace): number[] {
   const [north, west] = [Math.cos(facing) * scale, Math.sin(facing) * scale];
   return [north, -west, 0, at[0], west, north, 0, at[1], 0, 0, scale, at[2]];
 }
