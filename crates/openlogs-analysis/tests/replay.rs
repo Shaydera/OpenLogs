@@ -2,8 +2,9 @@ mod support;
 
 use openlogs_analysis::{
     ActorId, AuraAction, AuraCategory, AuraType, DamageVia, EventKind, Fight, HealthTrack,
-    NO_SPELL, NOBODY, Replay, ReplayCast, ReplayCastOutcome, ReplayDeath, ReplayPowerTrack,
-    ReplayUnit, SpellId, StackChange, TargetTrack, Track, UnitKind, quick_overview, replay,
+    MarkerInterval, NO_SPELL, NOBODY, Replay, ReplayCast, ReplayCastOutcome, ReplayDeath,
+    ReplayPowerTrack, ReplayUnit, SpellId, StackChange, TargetTrack, Track, UnitKind,
+    quick_overview, replay,
 };
 use openlogs_gamedata::{ArenaFrame, ChannelSpells, Curated, SpellClasses};
 use openlogs_index::MapBounds;
@@ -118,7 +119,9 @@ fn units_are_classified_and_adds_numbered_per_name() {
         spec_icon: None,
         class_id: None,
         owner: None,
+        npc_id: None,
         add_number: None,
+        unseen: false,
     };
     assert_eq!(
         replay.units,
@@ -129,12 +132,17 @@ fn units_are_classified_and_adds_numbered_per_name() {
                 class_id: Some(8),
                 ..unit(mage, "Ilvaren", UnitKind::Player)
             },
-            unit(boss, "Vexmora", UnitKind::Boss),
             ReplayUnit {
+                npc_id: Some(100),
+                ..unit(boss, "Vexmora", UnitKind::Boss)
+            },
+            ReplayUnit {
+                npc_id: Some(101),
                 add_number: Some(2),
                 ..unit(first_clutch, "Clutch", UnitKind::Add)
             },
             ReplayUnit {
+                npc_id: Some(101),
                 add_number: Some(1),
                 ..unit(second_clutch, "Clutch", UnitKind::Add)
             },
@@ -144,6 +152,72 @@ fn units_are_classified_and_adds_numbered_per_name() {
             },
         ]
     );
+}
+
+#[test]
+fn an_add_nobody_attacks_that_only_casts_from_one_place_is_unseen() {
+    let mut b = FightBuilder::new(60_000);
+    let mage = b.player("Player-1", "Ilvaren", 62);
+    let mut add = |npc: u32, serial: u32, name: &str| {
+        let guid = format!("Creature-0-1-1-1-{npc}-{serial:010}");
+        b.unit(&guid, name, HOSTILE_FLAGS)
+    };
+    let helper = add(101, 1, "Helper");
+    let walker = add(102, 2, "Walker");
+    let idle = add(103, 3, "Idle");
+    let marked = add(104, 4, "Marked");
+    let missed = add(105, 5, "Warded");
+    let hit = add(106, 6, "Totem");
+    let same_kind = add(106, 7, "Totem");
+    let (bolt, venom) = (b.spell(116, "Frostbolt"), b.spell(900_001, "Venom"));
+    for caster in [helper, walker, marked, missed, hit, same_kind] {
+        b.push(1_000, caster, mage, venom, EventKind::CastSuccess)
+            .position(1_000, caster, 5.0, 5.0)
+            .position(30_000, caster, 5.0, 5.0);
+    }
+    b.position(1_000, idle, 5.0, 5.0)
+        .position(40_000, walker, 15.0, 5.0)
+        .hit(2_000, mage, hit, bolt, 1_000, (99_000, 100_000))
+        .push(2_000, mage, missed, bolt, EventKind::CastSuccess);
+    b.fight.raid_markers.push(MarkerInterval {
+        actor: marked,
+        marker: 8,
+        start_ms: 0,
+        end_ms: 60_000,
+    });
+
+    let replay = replay_of(&b.build());
+
+    let unseen: Vec<ActorId> = (replay.units.iter())
+        .filter(|unit| unit.unseen)
+        .map(|unit| unit.actor)
+        .collect();
+    assert_eq!(unseen, [helper]);
+    assert!(replay.casts.iter().any(|cast| cast.caster == helper));
+    assert!(replay.tracks.iter().any(|track| track.actor == helper));
+}
+
+#[test]
+fn unseen_helpers_take_no_number_from_the_adds_of_their_name() {
+    let mut b = FightBuilder::new(60_000);
+    let mage = b.player("Player-1", "Ilvaren", 62);
+    let boss = boss(&mut b);
+    let helper = b.unit("Creature-0-1-1-1-101-0000000001", "Rattle", HOSTILE_FLAGS);
+    let add = b.unit("Creature-0-1-1-1-102-0000000002", "Rattle", HOSTILE_FLAGS);
+    let (bolt, venom) = (b.spell(116, "Frostbolt"), b.spell(900_001, "Venom"));
+    b.push(1_000, helper, mage, venom, EventKind::CastSuccess)
+        .position(1_000, helper, 5.0, 5.0)
+        .hit(1_000, mage, boss, bolt, 50_000, (950_000, 1_000_000))
+        .hit(2_000, mage, add, bolt, 1_000, (99_000, 100_000))
+        .position(2_000, add, 1.0, 0.0);
+
+    let replay = replay_of(&b.build());
+
+    let number = |actor| {
+        let unit = replay.units.iter().find(|unit| unit.actor == actor);
+        unit.unwrap().add_number
+    };
+    assert_eq!((number(helper), number(add)), (None, Some(1)));
 }
 
 #[test]

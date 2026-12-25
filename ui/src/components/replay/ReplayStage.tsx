@@ -7,12 +7,13 @@ import { useApp } from '../../store';
 import { effectsAt } from './effects';
 import { drawFlatGround } from './flatGround';
 import { unitLabel } from './hudIndex';
+import { killEnd } from './killEnd';
 import { imagesInView } from './mapArt';
 import { replayNow } from './ReplayControls';
 import type { OpenRoom } from './room/openRoom';
 import { type Point, type StageCamera, flatCamera } from './stageCamera';
 import { type StageColors, readStageColors } from './stageColors';
-import { type DrawnPlates, type PlacedUnit, type StageIndex, drawStage, effectsOnStage, hitUnit, indexStage, onEveryFloor, onOtherFloor, placeUnit, placeUnits, stageImage, stageImageFailed } from './stageDraw';
+import { type DrawnPlates, type PlacedUnit, type StageIndex, drawStage, effectsOnStage, hitUnit, indexStage, onEveryFloor, onOtherFloor, placeUnit, placeUnits, shownUnits, stageImage, stageImageFailed } from './stageDraw';
 import { wireGestures } from './stageGestures';
 import type { StageView } from './stageView';
 import type { ReplayRoom } from './useReplayRoom';
@@ -35,11 +36,14 @@ export function ReplayStage({
   highlight,
   selectedEffect = null,
   view: { room, problem, fail } = FLAT,
+  kill = false,
 }: {
   data: ReplayData;
   highlight: number[] | null;
   selectedEffect?: EffectInstance | null;
   view?: StageView3D;
+  /** Whether the pull is one, whose bosses die at its end. */
+  kill?: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const roomHost = useRef<HTMLDivElement>(null);
@@ -50,6 +54,8 @@ export function ReplayStage({
   const [notes, setNotes] = useState(NO_NOTES);
   const highlighted = useRef<ReadonlySet<number> | null>(null);
   const pickedEffect = useRef<EffectInstance | null>(null);
+  const isKill = useRef(kill);
+  isKill.current = kill;
   const invalidate = useRef<() => void>(() => {});
   const mounted = useRef<ReturnType<typeof mountStage> | null>(null);
   const onRoomFailed = useRef(fail);
@@ -69,7 +75,7 @@ export function ReplayStage({
 
   useEffect(() => {
     if (!host.current || !canvas.current) return;
-    const stage = mountStage(host.current, canvas.current, data, index, { highlight: highlighted, selectedEffect: pickedEffect }, setNotes);
+    const stage = mountStage(host.current, canvas.current, data, index, { highlight: highlighted, selectedEffect: pickedEffect, isKill }, setNotes);
     invalidate.current = stage.invalidate;
     mounted.current = stage;
     return () => {
@@ -120,13 +126,13 @@ function mountStage(
   canvas: HTMLCanvasElement,
   data: ReplayData,
   index: StageIndex,
-  picks: { highlight: RefObject<ReadonlySet<number> | null>; selectedEffect: RefObject<EffectInstance | null> },
+  picks: { highlight: RefObject<ReadonlySet<number> | null>; selectedEffect: RefObject<EffectInstance | null>; isKill: RefObject<boolean> },
   onNotes: (notes: StageNotes) => void,
 ) {
   const ctx = canvas.getContext('2d');
   const root = document.documentElement;
   const map = flatCamera(index.stageMap.frame ?? index.bounds);
-  const roomIndex = onEveryFloor(index);
+  const sinceKill = killEnd(data.durationMs);
   let openRoom: OpenRoom | null = null;
   let roomLoading = false;
   let plates: DrawnPlates | null = null;
@@ -144,7 +150,7 @@ function mountStage(
     dirty = true;
   };
   const camera = (): StageCamera => openRoom?.camera ?? map;
-  const shown = (): StageIndex => (openRoom ? roomIndex : index);
+  const shown = (): StageIndex => (openRoom ? onEveryFloor(openRoom.index) : index);
 
   const resize = (width: number, height: number): boolean => {
     const ratio = window.devicePixelRatio || 1;
@@ -163,7 +169,7 @@ function mountStage(
   /** The view at `now`, centred on the selected unit while following it, and held while that unit is on another floor. */
   const viewAt = (now: number): StageView => {
     const { selected, follow } = useApp.getState().replay;
-    const followed = follow && selected !== null ? index.byActor.get(selected) : undefined;
+    const followed = follow && selected !== null ? shown().byActor.get(selected) : undefined;
     const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
     if (at) camera().centre(followed, at, now);
     return camera().view(now);
@@ -219,8 +225,11 @@ function mountStage(
     report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable, roomLoading: roomLoading || (openRoom?.loading ?? false) });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (openRoom) openRoom.render(w, h, dpr);
-    else drawFlatGround(ctx, { cam, w, h, colors, layers: replay.layers, mapImages });
+    const fallenForMs = sinceKill({ now, playing: replay.playing, kill: picks.isKill.current }, performance.now());
+    if (openRoom) {
+      openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(shown(), now, replay.filters), fallenForMs });
+      if (fallenForMs !== null && fallenForMs < openRoom.longestFallMs) dirty = true;
+    } else drawFlatGround(ctx, { cam, w, h, colors, layers: replay.layers, mapImages });
     plates = drawStage(ctx, {
       view,
       t: now,
@@ -289,7 +298,7 @@ function mountStage(
     const enter = async () => {
       const module = await import('./room/openRoom');
       leaving.signal.throwIfAborted();
-      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], index, onChange: invalidate, onLost: fail, signal: leaving.signal });
+      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], models: iconTables().raidRooms?.models ?? {}, index, onChange: invalidate, onLost: fail, signal: leaving.signal });
       if (leaving.signal.aborted) {
         opened.dispose();
         return;

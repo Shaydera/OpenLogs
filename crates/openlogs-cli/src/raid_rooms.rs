@@ -4,14 +4,15 @@ use std::io;
 use std::path::Path;
 
 use openlogs_gamedata::{
-    Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, Place, Placed, PropPart, RAID_ROOMS,
-    RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building, ground, ground_liquids,
-    group_liquid, group_triangles, has_big_alpha, latest_build, map_building, placed_buildings,
-    placed_props, prop_model, tiles_around, wdt_files,
+    BOSS_MODELS, BossModel, Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, Place, Placed,
+    PropPart, RAID_ROOMS, RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building,
+    ground, ground_liquids, group_liquid, group_triangles, has_big_alpha, latest_build,
+    map_building, placed_buildings, placed_props, prop_model, tiles_around, wdt_files,
 };
 use serde::Serialize;
 use thiserror::Error;
 
+use crate::boss_models::build_bosses;
 use crate::game_files::{GameFileError, GameFiles, slow_downloads, store};
 use crate::out_dir::{Export, refuse_other_files};
 use crate::room_file::RoomBuilder;
@@ -21,8 +22,9 @@ use crate::texture::TextureError;
 const INDEX_FILE: &str = "rooms.json";
 const MB: usize = 1_000_000;
 const MAX_ROOM_BYTES: usize = 7 * MB;
-/// The app ships up to 40 MB for the 3D view; 12 of them are for the boss models.
-const MAX_BYTES: usize = 34 * MB;
+const MAX_ROOMS_BYTES: usize = 34 * MB;
+const MAX_MODEL_BYTES: usize = 3 * MB / 2;
+const MAX_MODELS_BYTES: usize = 12 * MB;
 const TEXTURE_SIDES: [usize; 2] = [512, 256];
 const SMALL_PROP_YD: f32 = 1.0;
 
@@ -33,6 +35,15 @@ struct RoomIndex {
     rooms: BTreeMap<u32, RoomEntry>,
     /// The textures that have a `-mask.jpg` beside their image.
     masks: BTreeSet<u32>,
+    /// Creature ID → the model it is shown as.
+    models: BTreeMap<u32, ModelEntry>,
+}
+
+#[derive(Serialize)]
+struct ModelEntry {
+    file: String,
+    /// Yards per yard of the model.
+    scale: f32,
 }
 
 #[derive(Clone, Serialize)]
@@ -54,11 +65,13 @@ enum LoadError {
     Texture(#[from] TextureError),
 }
 
-/// Writes the files the 3D view loads from `raid-rooms/`: the boss rooms and their textures.
+/// Writes the files the 3D view loads from `raid-rooms/`: the boss rooms, the bosses and the
+/// textures of both.
 pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     refuse_other_files(out_dir, INDEX_FILE)?;
     let mut builds = BTreeMap::new();
     let mut rooms = Vec::new();
+    let mut bosses = BTreeMap::new();
     let mut textures = Textures::default();
     let mut opened = Vec::new();
     for (game, name, product) in [
@@ -101,6 +114,21 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
             rooms.push((room, built));
         }
         println!("{} files skipped {skipped:?}", skipped.len());
+
+        let listed: Vec<BossModel> = BOSS_MODELS
+            .iter()
+            .filter(|boss| boss.game == *game)
+            .copied()
+            .collect();
+        for (display, built) in build_bosses(files, &listed)? {
+            for texture in built.boss.textures().into_keys() {
+                textures.add(texture, files, &mut skipped)?;
+                if skipped.contains(&texture) {
+                    return Err(format!("display {display} has no texture {texture}").into());
+                }
+            }
+            bosses.insert(display, built);
+        }
     }
 
     let mut exported = BTreeMap::new();
@@ -109,6 +137,7 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
         builds,
         rooms: BTreeMap::new(),
         masks: BTreeSet::new(),
+        models: BTreeMap::new(),
     };
     for (room, built) in &mut rooms {
         let entry = RoomEntry {
@@ -130,7 +159,42 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
             index.rooms.insert(encounter, entry.clone());
         }
     }
-    for image in textures.within(&used, MAX_BYTES.saturating_sub(total(&exported)))? {
+    let room_images = textures.within(&used, MAX_ROOMS_BYTES.saturating_sub(total(&exported)))?;
+
+    let mut models = BTreeMap::new();
+    let mut worn: BTreeMap<u32, bool> = BTreeMap::new();
+    for (display, built) in &bosses {
+        let bytes = built
+            .boss
+            .finish()
+            .map_err(|err| format!("display {display}: {err}"))?;
+        println!("Boss display {display}: {} kB", bytes.len() / 1000);
+        if bytes.len() > MAX_MODEL_BYTES {
+            return Err(format!("display {display} is over {MAX_MODEL_BYTES} bytes").into());
+        }
+        models.insert(boss_file_name(*display), bytes);
+        for (texture, needs_mask) in built.boss.textures() {
+            let in_rooms = used.get(&texture).copied().unwrap_or(false);
+            *worn.entry(texture).or_insert(in_rooms) |= needs_mask;
+        }
+    }
+    let model_images = textures.images(&worn, TEXTURE_SIDES[0])?;
+    let image_bytes: usize = model_images.iter().map(|image| image.jpeg.len()).sum();
+    let model_bytes = total(&models) + image_bytes;
+    println!("{} bosses: {} kB", models.len(), model_bytes / 1000);
+    if model_bytes > MAX_MODELS_BYTES {
+        return Err(format!("the bosses need {model_bytes} of {MAX_MODELS_BYTES} bytes").into());
+    }
+    for boss in BOSS_MODELS {
+        let entry = ModelEntry {
+            file: boss_file_name(boss.display),
+            scale: boss.scale * bosses[&boss.display].scale,
+        };
+        index.models.insert(boss.creature, entry);
+    }
+
+    exported.append(&mut models);
+    for image in room_images.into_iter().chain(model_images) {
         if image.is_mask {
             index.masks.insert(image.texture);
         }
@@ -144,11 +208,16 @@ pub fn export(out_dir: &Path) -> Result<(), Box<dyn Error>> {
     };
     export.write(out_dir)?;
     println!(
-        "{} rooms with {kilobytes} kB written to {}",
+        "{} rooms and {} bosses with {kilobytes} kB written to {}",
         rooms.len(),
+        bosses.len(),
         out_dir.display()
     );
     Ok(())
+}
+
+fn boss_file_name(display: u32) -> String {
+    format!("{display}.boss")
 }
 
 fn total(files: &BTreeMap<String, Vec<u8>>) -> usize {

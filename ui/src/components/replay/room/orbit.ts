@@ -47,6 +47,9 @@ export function eyeOf(orbit: Orbit): RoomPoint {
 
 const focalPx = (h: number) => h / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
 
+/** How large a yard looks that is `depth` yards ahead. */
+export const pxPerYard = (depth: number, h: number) => focalPx(h) / depth;
+
 /** Looks north over `frame` (a part of the world), with the fight's floor at `level`, on a stage `aspect` times as wide as high. */
 export function openingOrbit(frame: Bounds | null, { centre, radius }: Pick<RaidRoom, 'centre' | 'radius'>, level: number, aspect: number): Orbit {
   const { minX, maxX, minY, maxY } = frame ?? { minX: centre[0] - radius, maxX: centre[0] + radius, minY: centre[1] - radius, maxY: centre[1] + radius };

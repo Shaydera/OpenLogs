@@ -4,7 +4,9 @@ import {
   BufferGeometry,
   DataTexture,
   DoubleSide,
+  FloatType,
   FrontSide,
+  Group,
   InstancedBufferAttribute,
   InstancedMesh,
   InterleavedBuffer,
@@ -13,6 +15,7 @@ import {
   Mesh,
   NormalBlending,
   PerspectiveCamera,
+  RGBAFormat,
   RepeatWrapping,
   SRGBColorSpace,
   Scene,
@@ -24,6 +27,8 @@ import {
   WebGLRenderer,
 } from 'three';
 import { raidRoomUrl } from '../../../gameData';
+import type { BossModel, BossPart } from './bossFile';
+import { BONE_NUMBERS } from './bossPose';
 import { FIELD_OF_VIEW, type Orbit, type RoomPoint, eyeOf } from './orbit';
 import { type RoomMesh, WEIGHT_MAP_SIDE } from './roomFile';
 import { MIX_CODE, ROOM_FRAGMENT_SHADER, ROOM_VERTEX_SHADER } from './roomShader';
@@ -35,10 +40,19 @@ const ANISOTROPY = 8;
 const UV_NAMES = ['uvA', 'uvB', 'uvC', 'uvD'];
 const MISSING_GREY = 110;
 
+export interface ShownBoss {
+  actor: number;
+  /** The rows of a 3 × 4 matrix per bone, which put the resting model where the boss is. */
+  bones: Float32Array<ArrayBuffer>;
+  dead: boolean;
+}
+
 export interface RoomScene {
   /** Whether textures are still on their way. */
   readonly loading: boolean;
-  render(orbit: Orbit, w: number, h: number, ratio: number): void;
+  /** Adds what `render` shows as the boss `actor`. */
+  addModel(actor: number, model: BossModel): void;
+  render(orbit: Orbit, bosses: ShownBoss[], w: number, h: number, ratio: number): void;
   dispose(): void;
 }
 
@@ -53,6 +67,8 @@ interface RoomSceneOptions {
   /** The graphics driver took the canvas away. */
   onLost(): void;
 }
+
+type BossUniforms = { boneRows: { value: DataTexture }; dead: { value: boolean } };
 
 const toScene = ([x, y, z]: RoomPoint) => new Vector3(-y, z, -x);
 
@@ -113,7 +129,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
   };
   const mask = (id: number | null | undefined) => (id != null && masks.has(id) ? load(`${id}-mask`, false, hidden) : { value: opaque });
 
-  const materialOf = (mesh: RoomMesh): ShaderMaterial => {
+  const materialOf = (mesh: RoomMesh, boss?: BossUniforms): ShaderMaterial => {
     const { look, mix, textures: layers } = mesh;
     const layer = (id: number | null | undefined) => (id == null ? { value: missing } : load(`${id}`, true, look === 'glow' ? hidden : missing));
     const seeThrough = look === 'blend' || look === 'glow' || look === 'liquid';
@@ -127,6 +143,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
       new ShaderMaterial({
         vertexShader: ROOM_VERTEX_SHADER,
         fragmentShader: ROOM_FRAGMENT_SHADER,
+        defines: boss ? { BOSS: '' } : {},
         uniforms: {
           origin: { value: new Vector3(...mesh.origin) },
           size: { value: mesh.size },
@@ -145,6 +162,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
           ceiling,
           eye,
           focus,
+          ...boss,
         },
         side: mesh.twoSided ? DoubleSide : FrontSide,
         transparent: seeThrough,
@@ -168,6 +186,14 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
     }
   }
 
+  const bodies = new Map<number, { group: Group; uniforms: BossUniforms }>();
+  const geometries = new Map<BossModel, BufferGeometry[]>();
+  const geometriesOf = (model: BossModel) => {
+    const known = geometries.get(model) ?? model.parts.map((part) => kept(bossGeometryOf(part)));
+    geometries.set(model, known);
+    return known;
+  };
+
   const lost = (event: Event) => {
     event.preventDefault();
     onLost();
@@ -178,7 +204,29 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
     get loading() {
       return awaited > 0;
     },
-    render(orbit, w, h, ratio) {
+    addModel(actor, model) {
+      const boneRows = kept(new DataTexture(new Float32Array(model.skeleton.length * BONE_NUMBERS), BONE_NUMBERS / 4, model.skeleton.length, RGBAFormat, FloatType));
+      const uniforms = { boneRows: { value: boneRows }, dead: { value: false } };
+      const group = new Group();
+      geometriesOf(model).forEach((geometry, i) => {
+        const mesh = new Mesh(geometry, materialOf(model.parts[i].mesh, uniforms));
+        // Its bones carry it away from where its geometry says it is.
+        mesh.frustumCulled = false;
+        group.add(mesh);
+      });
+      scene.add(group);
+      bodies.set(actor, { group, uniforms });
+    },
+    render(orbit, bosses, w, h, ratio) {
+      for (const { group } of bodies.values()) group.visible = false;
+      for (const { actor, bones, dead } of bosses) {
+        const body = bodies.get(actor);
+        if (!body) continue;
+        body.group.visible = true;
+        body.uniforms.dead.value = dead;
+        body.uniforms.boneRows.value.image.data = bones;
+        body.uniforms.boneRows.value.needsUpdate = true;
+      }
       const pixelRatio = Math.min(ratio, MAX_PIXEL_RATIO);
       if (canvas.width !== Math.floor(w * pixelRatio) || canvas.height !== Math.floor(h * pixelRatio)) {
         renderer.setPixelRatio(pixelRatio);
@@ -213,6 +261,13 @@ function geometryOf(mesh: RoomMesh): BufferGeometry {
   const middle: RoomPoint = [mesh.origin[0] + half, mesh.origin[1] + half, mesh.origin[2] + half];
   // The stored positions are steps, so the library cannot work out itself what is in view.
   geometry.boundingSphere = new Sphere(toScene(middle), half * Math.sqrt(3));
+  return geometry;
+}
+
+function bossGeometryOf({ mesh, bones, shares }: BossPart): BufferGeometry {
+  const geometry = geometryOf(mesh);
+  geometry.setAttribute('bones', new BufferAttribute(bones, 4));
+  geometry.setAttribute('boneShares', new BufferAttribute(shares, 4, true));
   return geometry;
 }
 

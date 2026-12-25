@@ -74,7 +74,9 @@ pub struct ReplayUnitDto {
     pub spec_icon: Option<String>,
     pub class_id: Option<u32>,
     pub owner: Option<ActorId>,
+    pub npc_id: Option<u32>,
     pub add_number: Option<u32>,
+    pub unseen: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -361,7 +363,9 @@ fn unit_dto(fight: &Fight, unit: &ReplayUnit) -> ReplayUnitDto {
         spec_icon: unit.spec_icon.clone(),
         class_id: unit.class_id,
         owner: unit.owner,
+        npc_id: unit.npc_id,
         add_number: unit.add_number,
+        unseen: unit.unseen,
     }
 }
 

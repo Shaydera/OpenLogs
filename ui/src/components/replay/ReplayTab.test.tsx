@@ -180,4 +180,12 @@ describe('ReplayTab', () => {
     await userEvent.click(within(screen.getByRole('group', { name: 'Legend' })).getByRole('button', { name: 'Orsek' }));
     expect(replay().filters.hidden).toContain(3);
   });
+
+  it('the legend leaves out unseen helpers', () => {
+    useApp.setState({ replayData: { ...replayFixture, units: replayFixture.units.map((unit) => ({ ...unit, unseen: unit.kind === 'add' })) } });
+    render(<ReplayTab />);
+    const legend = within(screen.getByRole('group', { name: 'Legend' }));
+    expect(legend.getByRole('button', { name: 'Gorvath the Hollow' })).toBeInTheDocument();
+    expect(legend.queryByRole('button', { name: /Ashen Husk/ })).toBeNull();
+  });
 });

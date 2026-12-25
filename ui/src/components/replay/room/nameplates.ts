@@ -60,7 +60,7 @@ function plateOf({ t, view, selected, highlight }: StageFrame, unit: PlacedUnit)
     actor,
     kind,
     x: Math.round(unit.sx),
-    bottom: Math.round(unit.sy) - UNIT_PX[kind] / 2 - ICON_GAP_PX,
+    bottom: Math.round(unit.sy) - (unit.body ? 0 : UNIT_PX[kind] / 2) - ICON_GAP_PX,
     width,
     height: height + (manaOf(unit, t) ? MANA_GAP_PX + MANA_PX : 0) + (kind === 'add' ? 0 : NAME_PX),
     rank: actor === selected ? 3 : highlight?.has(actor) ? 2 : kind === 'boss' ? 1 : kind === 'player' ? 0 : -1,

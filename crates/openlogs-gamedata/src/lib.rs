@@ -3,9 +3,12 @@
 //! map tiles, item and enchant names, and talent tree layouts.
 
 mod binary;
+mod boss_models;
 mod boss_portraits;
 mod building;
 mod channel_spells;
+mod creature_look;
+mod creature_model;
 mod csv_columns;
 mod curated;
 mod download;
@@ -31,12 +34,18 @@ mod talent_trees;
 mod terrain;
 mod world_tile;
 
+pub use boss_models::{BOSS_MODELS, BossModel};
 pub use boss_portraits::{BossPortraitError, BossPortraitTable};
 pub use building::{
     Building, Corner, Look, Material, Mix, PLAIN, Part, Prop, Triangle, building, group_triangles,
     shares,
 };
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
+pub use creature_look::{CreatureLook, CreatureLookError, WornItem, creature_looks};
+pub use creature_model::{
+    Attachment, Bone, BoneTracks, Clip, CreatureModel, CreaturePart, Loop, Movement, Track,
+    creature_model,
+};
 pub use csv_columns::MissingColumn;
 pub use curated::{
     ARENA_FRAMES_DIR, ArenaFrame, BOSS_EFFECTS_DIR, BossEffects, CONSUMABLES_FILE, Consumable,

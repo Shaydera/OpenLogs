@@ -1232,8 +1232,12 @@ export interface ReplayUnit {
   specIcon: string | null;
   classId: number | null;
   owner: number | null;
-  /** Adds of one name are numbered from 1 in the order they were first positioned. */
+  /** Creature ID; `null` for players and pets. */
+  npcId: number | null;
+  /** The visible adds of one name are numbered from 1 in the order they were first positioned. */
   addNumber: number | null;
+  /** An invisible helper that only casts for a boss; its position is where its effects start. */
+  unseen: boolean;
 }
 
 /** A unit's positions as columns, sorted by `t`; the first sample may lie before the pull. */
@@ -1474,6 +1478,12 @@ export interface RaidRoom {
   radius: number;
 }
 
+export interface RaidBossModel {
+  file: string;
+  /** Yards per yard of the model. */
+  scale: number;
+}
+
 export interface RaidRoomTable {
   /** By game. */
   builds: Record<string, string>;
@@ -1481,6 +1491,8 @@ export interface RaidRoomTable {
   rooms: Record<string, RaidRoom>;
   /** Textures whose transparency is an image of its own. */
   masks: number[];
+  /** By creature ID; missing in older exports. */
+  models?: Record<string, RaidBossModel>;
 }
 
 export interface OverviewAbility extends AbilityRow {

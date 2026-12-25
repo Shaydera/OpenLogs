@@ -5,7 +5,7 @@ export const STALE_MS = 2000;
 /** The uiMapID of a sample the log placed on no known map. */
 export const UNKNOWN_MAP = 0;
 /** An enemy or pet with neither position nor health logged for longer than this has left: despawned, or a corpse the pull moved on from. */
-const NPC_GONE_MS = 5_000;
+export const NPC_GONE_MS = 5_000;
 /** A jump to a death starts this long before it, so the replay shows the run-up. */
 const DEATH_LEAD_MS = 5_000;
 

@@ -28,7 +28,7 @@ function legendEntries(data: ReplayData, filters: ReplayFilters): LegendEntry[] 
     .map(({ unit, player, label }): LegendEntry => ({ key: `player-${unit.actor}`, label, kind: 'player', actors: [unit.actor], color: classColor(player?.classToken ?? null) }));
   const groups = new Map<string, LegendEntry>();
   for (const unit of data.units) {
-    if (unit.kind === 'player') continue;
+    if (unit.kind === 'player' || unit.unseen) continue;
     const key = `${unit.kind}-${unit.owner ?? ''}-${unit.name}`;
     const owner = unit.owner === null ? undefined : roster.get(unit.owner);
     const entry = groups.get(key) ?? { key, label: unit.name, kind: unit.kind, actors: [], color: owner ? classColor(owner.classToken) : null };

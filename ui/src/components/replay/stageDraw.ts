@@ -7,7 +7,7 @@ import type { ReplayFilters, ReplayLayers } from '../../store';
 import type { Bounds } from './camera';
 import type { EffectState } from './effects';
 import { type StageMap, stageMap } from './mapArt';
-import { UNKNOWN_MAP, deathAt, floorAt, goneAfterMs, groupBy, healthAt, placementAt } from './playback';
+import { type Placement, UNKNOWN_MAP, deathAt, floorAt, goneAfterMs, groupBy, healthAt, placementAt } from './playback';
 import { type StageColors, stageFont } from './stageColors';
 import type { ScreenBox, StageSpot, StageView } from './stageView';
 import { type MarkerLook, RAID_TARGET_MARKERS, WORLD_MARKERS, traceSymbol } from './worldMarkers';
@@ -60,9 +60,16 @@ export interface PlacedUnit {
   sy: number;
   depth: number;
   foot: StageSpot['foot'];
+  body: StageSpot['body'];
   facing: number;
   stale: boolean;
   dead: boolean;
+}
+
+/** A unit and where it is in the world. */
+export interface ShownUnit {
+  stage: StageUnit;
+  at: NonNullable<Placement>;
 }
 
 /** All logged positions of the pull, `null` without any. */
@@ -90,6 +97,8 @@ function unitIcon(unit: ReplayUnit, encounterId: number): IconRef | null {
   if (unit.classId !== null && unit.kind === 'player') return classIcon(unit.classId);
   return null;
 }
+
+const byActorOf = (units: StageUnit[]) => new Map(units.map((stage) => [stage.unit.actor, stage]));
 
 /** The bundle's per-unit lookups and its floor, built once so the stage does not scan the whole bundle every frame. */
 export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMaps: RaidMapTable | null = null): StageIndex {
@@ -121,7 +130,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
   }
   return {
     units,
-    byActor: new Map(units.map((stage) => [stage.unit.actor, stage])),
+    byActor: byActorOf(units),
     worldMarkers: data.worldMarkers,
     bounds: stageBounds(data),
     stageMap: stageMap(data, mapArt, raidMaps),
@@ -135,6 +144,8 @@ export function placeUnit(stage: StageUnit, t: number) {
 
 /** `index` for a stage that shows all floors at once. */
 export const onEveryFloor = (index: StageIndex): StageIndex => ({ ...index, stageMap: { ...index.stageMap, uiMapId: null } });
+
+export const withUnits = (index: StageIndex, units: StageUnit[]): StageIndex => ({ ...index, units, byActor: byActorOf(units) });
 
 /** Whether `stage` is at `t` on a known floor other than the one the stage shows, and so is not drawn. */
 export function onOtherFloor(index: StageIndex, stage: StageUnit, t: number): boolean {
@@ -152,37 +163,52 @@ export function effectsOnStage(index: StageIndex, states: EffectState[], t: numb
   });
 }
 
+/** The units `filters` lets through that are there at `t`, on any floor. */
+export function shownUnits(index: StageIndex, t: number, filters: ReplayFilters): ShownUnit[] {
+  const hidden = new Set(filters.hidden);
+  return index.units.flatMap((stage) => {
+    const at = stage.unit.unseen || !filters[KIND_FILTER[stage.unit.kind]] || hidden.has(stage.unit.actor) ? null : placeUnit(stage, t);
+    return at ? [{ stage, at }] : [];
+  });
+}
+
 /** The units `filters` shows at `t` with their screen positions, and those it would show but are on another floor than the stage. */
 export function placeUnits(index: StageIndex, t: number, filters: ReplayFilters, view: StageView): { placed: PlacedUnit[]; otherFloor: StageUnit[] } {
-  const hidden = new Set(filters.hidden);
   const placed: PlacedUnit[] = [];
   const otherFloor: StageUnit[] = [];
-  for (const stage of index.units) {
-    if (!filters[KIND_FILTER[stage.unit.kind]] || hidden.has(stage.unit.actor)) continue;
-    const at = placeUnit(stage, t);
-    if (!at) continue;
+  for (const { stage, at } of shownUnits(index, t, filters)) {
     if (onOtherFloor(index, stage, t)) {
       otherFloor.push(stage);
       continue;
     }
     const spot = view.unit(stage, at);
-    if (spot) placed.push({ stage, ...at, sx: spot.x, sy: spot.y, depth: spot.depth, foot: spot.foot });
+    if (spot) placed.push({ stage, ...at, sx: spot.x, sy: spot.y, depth: spot.depth, foot: spot.foot, body: spot.body });
   }
   return { placed, otherFloor };
 }
 
-/** The unit nearest to (`sx`, `sy`) within 14 px, else `null`. */
+/** The unit whose icon is nearest to (`sx`, `sy`) within 14 px, else the foremost one whose body is there, else `null`. */
 export function hitUnit(placed: PlacedUnit[], sx: number, sy: number): PlacedUnit | null {
   let best: PlacedUnit | null = null;
   let bestDistance = HIT_PX;
   for (const unit of placed) {
+    if (unit.body) continue;
     const distance = Math.hypot(unit.sx - sx, unit.sy - sy);
     if (distance <= bestDistance) {
       best = unit;
       bestDistance = distance;
     }
   }
-  return best;
+  if (best) return best;
+  const under = placed.filter(({ foot, body }) => foot && body && distanceToLine(sx, sy, foot, body.head) <= Math.max(HIT_PX, body.halfWidth));
+  return under.sort((a, b) => a.depth - b.depth)[0] ?? null;
+}
+
+function distanceToLine(x: number, y: number, from: { x: number; y: number }, to: { x: number; y: number }): number {
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const along = ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy || 1);
+  const share = Math.min(1, Math.max(0, along));
+  return Math.hypot(x - from.x - dx * share, y - from.y - dy * share);
 }
 
 const images = new Map<string, HTMLImageElement>();
@@ -389,7 +415,7 @@ function activeRaidMarker(stage: StageUnit, now: number): MarkerLook | null {
 }
 
 function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit) {
-  const { view, colors, layers, selected, highlight } = frame;
+  const { colors, selected, highlight } = frame;
   const { stage, sx, sy } = unit;
   const { kind } = stage.unit;
   const half = UNIT_PX[kind] / 2;
@@ -403,12 +429,35 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
   if (unit.foot) {
     ctx.beginPath();
     unit.foot.ring?.trace(ctx);
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(unit.foot.x, unit.foot.y);
-    ctx.strokeStyle = isSelected ? colors.accent : fill;
-    ctx.lineWidth = 2;
+    if (!unit.body) {
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(unit.foot.x, unit.foot.y);
+    }
+    ctx.strokeStyle = isSelected ? colors.accent : unit.body && highlighted ? colors.text : fill;
+    ctx.lineWidth = unit.body && isSelected ? 4 : 2;
     ctx.stroke();
   }
+  if (!unit.body) drawIcon(ctx, frame, unit, fill);
+  const raidMarker = activeRaidMarker(stage, frame.t);
+  if (raidMarker) {
+    const mx = unit.body ? sx : sx + half * 0.8;
+    const my = unit.body ? sy : sy - half * 0.8;
+    ctx.beginPath();
+    ctx.arc(mx, my, 6.5, 0, 2 * Math.PI);
+    ctx.fillStyle = colors.plot;
+    ctx.fill();
+    drawSymbol(ctx, raidMarker, colors, mx, my, 11);
+  }
+  ctx.restore();
+}
+
+function drawIcon(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit, fill: string) {
+  const { view, colors, layers, selected, highlight } = frame;
+  const { stage, sx, sy } = unit;
+  const { kind } = stage.unit;
+  const half = UNIT_PX[kind] / 2;
+  const isSelected = stage.unit.actor === selected;
+  const highlighted = highlight?.has(stage.unit.actor) ?? false;
   if (isSelected || highlighted) {
     ctx.beginPath();
     ctx.arc(sx, sy, half + 4, 0, 2 * Math.PI);
@@ -464,18 +513,6 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
     ctx.fillStyle = colors.text;
     ctx.fill();
   }
-
-  const raidMarker = activeRaidMarker(stage, frame.t);
-  if (raidMarker) {
-    const mx = sx + half * 0.8;
-    const my = sy - half * 0.8;
-    ctx.beginPath();
-    ctx.arc(mx, my, 6.5, 0, 2 * Math.PI);
-    ctx.fillStyle = colors.plot;
-    ctx.fill();
-    drawSymbol(ctx, raidMarker, colors, mx, my, 11);
-  }
-  ctx.restore();
 }
 
 function drawName(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit) {

@@ -6,7 +6,7 @@ import type { EffectState } from './effects';
 import { type FlatGround, drawFlatGround, mapArtOnScreen } from './flatGround';
 import { nameplates } from './room/nameplates';
 import type { StageColors } from './stageColors';
-import { type DrawnPlates, HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, indexStage, placeUnits } from './stageDraw';
+import { type DrawnPlates, HUD_CAPTION_ROW_PX, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, hitUnit, indexStage, placeUnits } from './stageDraw';
 import { flatView } from './stageView';
 
 const SHOWN_FLOOR = 2001;
@@ -95,6 +95,22 @@ describe('units on the stage', () => {
     const shown = (t: number) => placeUnits(index, t, filters, VIEW).placed.map((unit) => unit.stage.unit.actor);
     expect(shown(6_500)).toEqual([1, 11]);
     expect(shown(7_500)).toEqual([1]);
+  });
+});
+
+describe('an unseen helper', () => {
+  const data: ReplayData = {
+    ...replayFixture,
+    units: replayFixture.units.map((unit) => (unit.actor === 11 ? { ...unit, unseen: true } : unit)),
+    tracks: [still(11, 100, 200), still(12, 101, 200)],
+  };
+  const index = indexStage(data, null);
+
+  it('is not drawn, but its effects are', () => {
+    const cast = effectState({ type: 'unit', actor: 11 });
+
+    expect(placeUnits(index, 500, filters, VIEW).placed.map(({ stage }) => stage.unit.actor)).toEqual([12]);
+    expect(effectsOnStage(index, [cast], 500)).toEqual([cast]);
   });
 });
 
@@ -195,5 +211,35 @@ describe('nameplates', () => {
 
   it('that overlap keep their order when the units change places', () => {
     expect(passedAt(0, 1).onTop).toBe(passedAt(0, -1).onTop);
+  });
+});
+
+describe('a boss with a model', () => {
+  const [player, boss] = [1, 10];
+  const index = indexStage({ ...replayFixture, tracks: [still(player, 100, 200), still(boss, 100, 200)] }, null);
+  const placedAt = (playerAt: { sx: number; sy: number }) =>
+    placeUnits(index, 500, filters, VIEW).placed.map((unit) =>
+      unit.stage.unit.actor === boss
+        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { head: { x: 300, y: 50 }, halfWidth: 30 } }
+        : { ...unit, ...playerAt },
+    );
+  const picked = (at: { x: number; y: number }, playerAt = { sx: 0, sy: 0 }) => hitUnit(placedAt(playerAt), at.x, at.y)?.stage.unit.actor;
+
+  it('shows no portrait', () => {
+    const texts = (placed: ReturnType<typeof placedAt>) =>
+      drawn((ctx) => drawStage(ctx, { ...frameOf(index), placed })).flatMap(({ name, args }) => (name === 'fillText' ? [args[0]] : []));
+    const { monogram } = index.byActor.get(boss)!;
+
+    expect(texts(placedAt({ sx: 0, sy: 0 }))).not.toContain(monogram);
+    expect(texts(placedAt({ sx: 0, sy: 0 }).map((unit) => ({ ...unit, body: null })))).toContain(monogram);
+  });
+
+  it('is picked anywhere on its body, but not beside it', () => {
+    expect([60, 200, 295].map((y) => picked({ x: 325, y }))).toEqual([boss, boss, boss]);
+    expect(picked({ x: 340, y: 200 })).toBeUndefined();
+  });
+
+  it('leaves the click to a player in front of it', () => {
+    expect(picked({ x: 305, y: 200 }, { sx: 310, sy: 205 })).toBe(player);
   });
 });

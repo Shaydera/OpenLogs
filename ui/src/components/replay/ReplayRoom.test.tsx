@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RaidRoomTable, ReplayData } from '../../api/types';
+import type { Outcome, RaidRoomTable, ReplayData } from '../../api/types';
 import { initialState, useApp } from '../../store';
 import { replayFixture } from '../../test/replayFixture';
 import { fitCamera, toScreen } from './camera';
@@ -13,7 +13,7 @@ import { STAGE_PAD_PX, indexStage } from './stageDraw';
 vi.mock('../../api/client', () => ({ api: {} }));
 
 const RAID = 3004;
-const rooms: RaidRoomTable = { builds: {}, rooms: { [replayFixture.encounterId]: { file: 'a.room', raid: RAID, centre: [100, 200], floor: 0, radius: 80 } }, masks: [] };
+const rooms: RaidRoomTable = { builds: {}, rooms: { [replayFixture.encounterId]: { file: 'a.room', raid: RAID, centre: [100, 200], floor: 0, radius: 80 } }, masks: [], models: {} };
 vi.mock('../../gameData', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../gameData')>()),
   iconTables: () => tables,
@@ -28,7 +28,7 @@ vi.mock('./room/openRoom', () => ({ openRoom }));
 const W = 640;
 const H = 480;
 const inRoom: ReplayData = { ...replayFixture, instanceId: RAID };
-const aRoom = () => ({ canvas: document.createElement('canvas'), camera: flatCamera(null), render: vi.fn(), loading: false, drawPlates: () => ({ hit: () => null }), dispose: vi.fn() });
+const aRoom = () => ({ canvas: document.createElement('canvas'), camera: flatCamera(null), index: indexStage(replayFixture, null), render: vi.fn<OpenRoom['render']>(), loading: false, bodyOf: () => null, longestFallMs: 0, drawPlates: () => ({ hit: () => null }), dispose: vi.fn() });
 const button = (name: string) => screen.getByRole('button', { name });
 const show = (data: ReplayData) => act(() => useApp.setState({ replayData: data }));
 
@@ -113,7 +113,7 @@ describe('the 3D replay', () => {
     };
     const enter = async (plateHit: () => number | null = () => null) => {
       const room = { ...aRoom(), camera: flatCamera(frame), drawPlates: () => ({ hit: plateHit }) };
-      openRoom.mockResolvedValue(room);
+      openRoom.mockImplementation(async ({ index }) => ({ ...room, index }));
       render(<ReplayTab />);
       await userEvent.click(button('3D'));
       await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
@@ -132,6 +132,34 @@ describe('the 3D replay', () => {
       await clickOn(130, 230);
       expect(useApp.getState().replay.selected).toBe(3);
     });
+  });
+
+  it('tells the room when a kill is over, but not after a wipe or at the end of a range', async () => {
+    const room = aRoom();
+    openRoom.mockResolvedValue(room);
+    const pull = (outcome: Outcome) => useApp.setState({ view: { kind: 'fight', fightIndex: 0 }, log: { fights: [{ index: 0, outcome }] } } as never);
+    const shownFall = async (time: number) => {
+      room.render.mockClear();
+      act(() => useApp.getState().setReplayTime(time));
+      await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
+      return room.render.mock.lastCall![0].fallenForMs;
+    };
+    act(() => pull('kill'));
+    render(<ReplayTab />);
+    await userEvent.click(button('3D'));
+    await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
+
+    expect(await shownFall(inRoom.durationMs)).toBe(Infinity);
+    expect(await shownFall(inRoom.durationMs - 5000)).toBeNull();
+
+    const range = { startMs: 0, endMs: inRoom.durationMs - 1000 };
+    act(() => useApp.setState({ range }));
+    expect(await shownFall(inRoom.durationMs)).toBeNull();
+    expect(useApp.getState().replay.time).toBe(range.endMs);
+    act(() => useApp.setState({ range: null }));
+
+    act(() => pull('wipe'));
+    expect(await shownFall(inRoom.durationMs)).toBeNull();
   });
 
   it('goes back to the map when the graphics driver takes the room away', async () => {

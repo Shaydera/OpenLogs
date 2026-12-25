@@ -40,7 +40,7 @@ export function indexHud(data: ReplayData): HudIndex {
   const tracks = new Map(data.tracks.map((track) => [track.actor, track]));
   const firstSeen = (unit: ReplayUnit) => Math.min(tracks.get(unit.actor)?.t[0] ?? Infinity, health.get(unit.actor)?.t[0] ?? Infinity);
   const adds = data.units
-    .filter((unit) => unit.kind === 'add')
+    .filter((unit) => unit.kind === 'add' && !unit.unseen)
     .map((unit) => ({ unit, seen: firstSeen(unit) }))
     .sort((a, b) => a.seen - b.seen || a.unit.name.localeCompare(b.unit.name) || (a.unit.addNumber ?? 0) - (b.unit.addNumber ?? 0))
     .map(({ unit }) => unit);

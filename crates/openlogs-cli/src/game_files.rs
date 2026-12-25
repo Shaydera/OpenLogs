@@ -75,11 +75,14 @@ impl<F: Fetch> GameFiles<F> {
         download_map_table(&self.fetch, &self.build)
     }
 
+    pub fn table(&self, name: &str) -> Result<Vec<u8>, FetchError> {
+        download_table(&self.fetch, name, &self.build)
+    }
+
     pub fn liquid_kinds(&self) -> Result<BTreeMap<u32, LiquidKind>, Box<dyn std::error::Error>> {
-        let table = |name| download_table(&self.fetch, name, &self.build);
         Ok(liquid_kinds(
-            &table("LiquidType")?,
-            &table("LiquidTypeXTexture")?,
+            &self.table("LiquidType")?,
+            &self.table("LiquidTypeXTexture")?,
         )?)
     }
 }
