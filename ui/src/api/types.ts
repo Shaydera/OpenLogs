@@ -1236,6 +1236,8 @@ export interface ReplayUnit {
   npcId: number | null;
   /** Adds of one name are numbered from 1 in the order they were first positioned. */
   addNumber: number | null;
+  /** An invisible helper that only casts for a boss; its position is where its effects start. */
+  unseen: boolean;
 }
 
 /** A unit's positions as columns, sorted by `t`; the first sample may lie before the pull. */

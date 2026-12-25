@@ -98,6 +98,22 @@ describe('units on the stage', () => {
   });
 });
 
+describe('an unseen helper', () => {
+  const data: ReplayData = {
+    ...replayFixture,
+    units: replayFixture.units.map((unit) => (unit.actor === 11 ? { ...unit, unseen: true } : unit)),
+    tracks: [still(11, 100, 200), still(12, 101, 200)],
+  };
+  const index = indexStage(data, null);
+
+  it('is not drawn, but its effects are', () => {
+    const cast = effectState({ type: 'unit', actor: 11 });
+
+    expect(placeUnits(index, 500, filters, VIEW).placed.map(({ stage }) => stage.unit.actor)).toEqual([12]);
+    expect(effectsOnStage(index, [cast], 500)).toEqual([cast]);
+  });
+});
+
 describe('the map image on the stage', () => {
   it('the map image sits north up and west left by its bounds', () => {
     const placement = mapArtOnScreen({ cx: 200, cy: 100, scale: 1 }, { minX: 0, maxX: 400, minY: 0, maxY: 200 }, 640, 480);

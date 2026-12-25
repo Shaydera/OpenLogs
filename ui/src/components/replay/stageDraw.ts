@@ -163,7 +163,7 @@ export function effectsOnStage(index: StageIndex, states: EffectState[], t: numb
 export function shownUnits(index: StageIndex, t: number, filters: ReplayFilters): ShownUnit[] {
   const hidden = new Set(filters.hidden);
   return index.units.flatMap((stage) => {
-    const at = !filters[KIND_FILTER[stage.unit.kind]] || hidden.has(stage.unit.actor) ? null : placeUnit(stage, t);
+    const at = stage.unit.unseen || !filters[KIND_FILTER[stage.unit.kind]] || hidden.has(stage.unit.actor) ? null : placeUnit(stage, t);
     return at ? [{ stage, at }] : [];
   });
 }

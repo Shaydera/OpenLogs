@@ -25,6 +25,8 @@ pub struct ReplayUnit {
     pub npc_id: Option<u32>,
     /// Adds of one name are numbered from 1 in the order they were first positioned.
     pub add_number: Option<u32>,
+    /// An invisible helper that only casts for a boss; its position is where its effects start.
+    pub unseen: bool,
 }
 
 /// The replay's units, and each actor's kind for the lookups of the other parts.
@@ -68,10 +70,12 @@ impl Roster {
                     owner: actor.owner,
                     npc_id: actor.npc_id(),
                     add_number: None,
+                    unseen: false,
                 }
             })
             .collect();
         number_adds(&mut units, &first_seen);
+        mark_unseen(fight, &mut units);
         let mut kinds = vec![None; fight.actors.len() + 1];
         for unit in &units {
             kinds[unit.actor as usize] = Some(unit.kind);
@@ -116,5 +120,41 @@ fn number_adds(units: &mut [ReplayUnit], first_seen: &HashMap<ActorId, usize>) {
         let number = per_name.entry(add.name.clone()).or_default();
         *number += 1;
         add.add_number = Some(*number);
+    }
+}
+
+/// Movement below this is rounding in the log.
+const MOVED_YD: f32 = 0.5;
+
+/// The log lists the helpers a boss casts its effects through like any other enemy. No player ever
+/// does anything to them, they never move, and that holds for all of their kind.
+fn mark_unseen(fight: &Fight, units: &mut [ReplayUnit]) {
+    let mut casters = HashSet::new();
+    let mut visible: HashSet<ActorId> = fight.raid_markers.iter().map(|m| m.actor).collect();
+    for event in &fight.events {
+        if matches!(event.kind, EventKind::CastStart | EventKind::CastSuccess) {
+            casters.insert(event.source);
+        }
+        if matches!(event.kind, EventKind::Died { .. })
+            || fight.actors.credited_player(event.source).is_some()
+        {
+            visible.insert(event.target);
+        }
+    }
+    let mut places: HashMap<ActorId, (f32, f32)> = HashMap::new();
+    for sample in &fight.positions {
+        let (x, y) = *places.entry(sample.actor).or_insert((sample.x, sample.y));
+        if (sample.x - x).hypot(sample.y - y) > MOVED_YD {
+            visible.insert(sample.actor);
+        }
+    }
+    let visible_kinds: HashSet<u32> = (fight.actors.iter())
+        .filter(|actor| visible.contains(&actor.id))
+        .filter_map(|actor| actor.npc_id())
+        .collect();
+    for unit in units {
+        unit.unseen = unit.kind == UnitKind::Add
+            && casters.contains(&unit.actor)
+            && unit.npc_id.is_some_and(|npc| !visible_kinds.contains(&npc));
     }
 }

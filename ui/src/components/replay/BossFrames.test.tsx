@@ -54,7 +54,7 @@ describe('BossFrames', () => {
   });
 
   it('numbers adds per name and caps the list', () => {
-    const clutches = Array.from({ length: 12 }, (_, i): ReplayUnit => ({ actor: 100 + i, name: 'Clutch', kind: 'add', specId: null, specIcon: null, classId: null, owner: null, npcId: null, addNumber: i + 1 }));
+    const clutches = Array.from({ length: 12 }, (_, i): ReplayUnit => ({ actor: 100 + i, name: 'Clutch', kind: 'add', specId: null, specIcon: null, classId: null, owner: null, npcId: null, addNumber: i + 1, unseen: false }));
     const data: ReplayData = {
       ...replayFixture,
       units: [...replayFixture.units, ...clutches],
@@ -72,7 +72,7 @@ describe('BossFrames', () => {
   });
 
   it('leaves out an add that stopped logging, so the live ones keep their frames', () => {
-    const clutches = Array.from({ length: 9 }, (_, i): ReplayUnit => ({ actor: 100 + i, name: 'Clutch', kind: 'add', specId: null, specIcon: null, classId: null, owner: null, npcId: null, addNumber: i + 1 }));
+    const clutches = Array.from({ length: 9 }, (_, i): ReplayUnit => ({ actor: 100 + i, name: 'Clutch', kind: 'add', specId: null, specIcon: null, classId: null, owner: null, npcId: null, addNumber: i + 1, unseen: false }));
     const data: ReplayData = {
       ...replayFixture,
       units: [...replayFixture.units.filter((unit) => unit.kind !== 'add'), ...clutches],
@@ -86,5 +86,16 @@ describe('BossFrames', () => {
     const adds = screen.getAllByRole('group', { name: /^Clutch/ }).map((frame) => frame.getAttribute('aria-label'));
     expect(adds).toEqual(Array.from({ length: 8 }, (_, i) => `Clutch ${i + 2}`));
     expect(screen.queryByText(t('replay.moreAdds', { count: 1 }))).toBeNull();
+  });
+
+  it('gives an unseen helper no frame', () => {
+    const data: ReplayData = {
+      ...replayFixture,
+      units: replayFixture.units.map((unit) => (unit.actor === 11 ? { ...unit, unseen: true } : unit)),
+      health: [11, 12].map((actor) => ({ actor, t: [0], current: [800], max: [800] })),
+    };
+    at(1_000);
+    render(<BossFrames hud={indexHud(data)} />);
+    expect(screen.getAllByRole('group', { name: /^Ashen Husk/ }).map((frame) => frame.getAttribute('aria-label'))).toEqual(['Ashen Husk 2']);
   });
 });
