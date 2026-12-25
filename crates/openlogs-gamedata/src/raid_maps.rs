@@ -7,6 +7,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::binary::{chunk, u32_at};
+use crate::creature_model::Movement;
 use crate::csv_columns::{CsvReadError, MissingColumn, numbers};
 
 /// The Forever raids the replay has maps for: Hyjal Summit and The Barrow Deeps.
@@ -32,6 +33,10 @@ pub enum RaidMapError {
     NoTiles,
     #[error("the file has no {0} chunk")]
     MissingChunk(String),
+    #[error("the model's bones are kept in another file")]
+    BonesElsewhere,
+    #[error("the model's {0:?} movement is kept in another file")]
+    MovementElsewhere(Movement),
 }
 
 /// A minimap image and the world it covers, in log coordinates.

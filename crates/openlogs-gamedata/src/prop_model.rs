@@ -11,13 +11,15 @@ const MODEL: &[u8; 4] = b"12DM";
 const SKIN_FILES: &[u8; 4] = b"DIFS";
 const TEXTURE_FILES: &[u8; 4] = b"DIXT";
 
-const VERTICES_AT: usize = 60;
+pub(crate) const VERTICES_AT: usize = 60;
 const COLORS_AT: usize = 72;
+const TEXTURES_AT: usize = 80;
 const WEIGHTS_AT: usize = 88;
 const MATERIALS_AT: usize = 112;
 const TEXTURE_LOOKUP_AT: usize = 128;
 const WEIGHT_LOOKUP_AT: usize = 144;
-const VERTEX_BYTES: usize = 48;
+const TEXTURE_BYTES: usize = 16;
+pub(crate) const VERTEX_BYTES: usize = 48;
 const TRACK_BYTES: usize = 20;
 /// A color track, then the track of its strength.
 const COLOR_BYTES: usize = 2 * TRACK_BYTES;
@@ -36,6 +38,8 @@ pub struct PropModel {
     pub skin: u32,
     data: Vec<u8>,
     textures: Vec<u32>,
+    /// What each texture is for; 0 for one the file names itself.
+    texture_kinds: Vec<u32>,
 }
 
 /// A piece of the model with one texture, in yards from the model's origin.
@@ -53,17 +57,49 @@ pub struct PropPart {
 }
 
 pub fn prop_model(m2: &[u8]) -> Result<PropModel, RaidMapError> {
+    let data = required(m2, MODEL)?;
     Ok(PropModel {
         skin: u32_at(required(m2, SKIN_FILES)?, 0).ok_or(RaidMapError::Truncated)?,
-        data: required(m2, MODEL)?.to_vec(),
+        data: data.to_vec(),
         textures: numbers_u32(required(m2, TEXTURE_FILES)?),
+        texture_kinds: array(data, TEXTURES_AT, TEXTURE_BYTES)?
+            .chunks_exact(TEXTURE_BYTES)
+            .filter_map(|texture| u32_at(texture, 0))
+            .collect(),
     })
 }
 
+/// Which corner of the file each corner of a part was.
+pub(crate) type Origins = Vec<u16>;
+
 impl PropModel {
-    /// The parts that have a texture of their own and can be shown with it alone: a see-through
-    /// effect with a second texture would be a sheet with hard edges.
+    pub(crate) fn data(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// The model's parts in its own textures.
     pub fn parts(&self, skin: &[u8]) -> Result<Vec<PropPart>, RaidMapError> {
+        self.parts_in(skin, &BTreeMap::new())
+    }
+
+    /// The model's parts; `textures` holds a file for each kind of texture that the model leaves open.
+    pub fn parts_in(
+        &self,
+        skin: &[u8],
+        textures: &BTreeMap<u32, u32>,
+    ) -> Result<Vec<PropPart>, RaidMapError> {
+        let parts = self.shown_parts(skin, textures, |_| true)?;
+        Ok(parts.into_iter().map(|(part, _)| part).collect())
+    }
+
+    /// The parts whose number `shows` and that have a texture of their own and can be shown with it alone: a see-through
+    /// effect with a second texture would be a sheet with hard edges.
+    pub(crate) fn shown_parts(
+        &self,
+        skin: &[u8],
+        textures: &BTreeMap<u32, u32>,
+        shows: impl Fn(u16) -> bool,
+    ) -> Result<Vec<(PropPart, Origins)>, RaidMapError> {
         let meshes = array(skin, SKIN_MESHES_AT, MESH_BYTES)?;
         let mut drawn = BTreeSet::new();
         let mut parts = Vec::new();
@@ -75,17 +111,26 @@ impl PropModel {
             let mesh = meshes
                 .get(mesh * MESH_BYTES..(mesh + 1) * MESH_BYTES)
                 .ok_or(RaidMapError::Truncated)?;
-            let part = self.part(skin, mesh, batch)?;
+            if !shows(u16_at(mesh, 0).ok_or(RaidMapError::Truncated)?) {
+                continue;
+            }
+            let (part, origins) = self.part(skin, mesh, batch, textures)?;
             let textures = u16_at(batch, 14).ok_or(RaidMapError::Truncated)?;
             let is_effect = matches!(part.look, Look::Blend | Look::Glow) && textures > 1;
             if part.texture != 0 && part.strength > 0.0 && !is_effect {
-                parts.push(part);
+                parts.push((part, origins));
             }
         }
         Ok(parts)
     }
 
-    fn part(&self, skin: &[u8], mesh: &[u8], batch: &[u8]) -> Result<PropPart, RaidMapError> {
+    fn part(
+        &self,
+        skin: &[u8],
+        mesh: &[u8],
+        batch: &[u8],
+        textures: &BTreeMap<u32, u32>,
+    ) -> Result<(PropPart, Origins), RaidMapError> {
         let field = |entry: &[u8], at| u16_at(entry, at).ok_or(RaidMapError::Truncated);
         let vertices = array(&self.data, VERTICES_AT, VERTEX_BYTES)?;
         let materials = array(&self.data, MATERIALS_AT, 4)?;
@@ -96,7 +141,7 @@ impl PropModel {
         let material = usize::from(field(batch, 10)?) * 4;
         let texture = usize::from(field(lookup, usize::from(field(batch, 16)?) * 2)?);
         let mut part = PropPart {
-            texture: *self.textures.get(texture).ok_or(RaidMapError::Truncated)?,
+            texture: self.texture(texture, textures)?,
             look: look(field(materials, material + 2)?),
             two_sided: field(materials, material)? & TWO_SIDED != 0,
             strength: self.strength(field(batch, 8)?, field(batch, 20)?),
@@ -109,12 +154,14 @@ impl PropModel {
         let first = usize::from(field(mesh, 2)?) << 16 | usize::from(field(mesh, 8)?);
         let count = usize::from(field(mesh, 10)?);
         let mut kept = BTreeMap::new();
+        let mut origins = Vec::new();
         let mut corners = Vec::with_capacity(count);
         for at in first..first + count {
             let vertex = field(skin_vertices, usize::from(field(skin_indices, at * 2)?) * 2)?;
             let next = kept.len() as u32;
             let corner = *kept.entry(vertex).or_insert(next);
             if corner == next {
+                origins.push(vertex);
                 let entry = vertices
                     .get(usize::from(vertex) * VERTEX_BYTES..)
                     .ok_or(RaidMapError::Truncated)?;
@@ -128,7 +175,19 @@ impl PropModel {
             corners.push(corner);
         }
         part.triangles = corners.as_chunks().0.to_vec();
-        Ok(part)
+        Ok((part, origins))
+    }
+
+    /// The file of a texture, 0 for one that is left open.
+    fn texture(&self, slot: usize, open: &BTreeMap<u32, u32>) -> Result<u32, RaidMapError> {
+        match self.texture_kinds.get(slot) {
+            Some(kind) if *kind != 0 => Ok(open.get(kind).copied().unwrap_or(0)),
+            _ => self
+                .textures
+                .get(slot)
+                .copied()
+                .ok_or(RaidMapError::Truncated),
+        }
     }
 
     fn strength(&self, color: u16, weight: u16) -> f32 {
@@ -166,7 +225,7 @@ fn look(blend: u16) -> Look {
 }
 
 /// The entries of an array whose count and offset stand at `at`.
-fn array(file: &[u8], at: usize, entry_bytes: usize) -> Result<&[u8], RaidMapError> {
+pub(crate) fn array(file: &[u8], at: usize, entry_bytes: usize) -> Result<&[u8], RaidMapError> {
     let field = |at| Some(u32_at(file, at)? as usize);
     field(at)
         .zip(field(at + 4))

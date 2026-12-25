@@ -6,6 +6,8 @@ mod binary;
 mod boss_portraits;
 mod building;
 mod channel_spells;
+mod creature_look;
+mod creature_model;
 mod csv_columns;
 mod curated;
 mod download;
@@ -37,6 +39,11 @@ pub use building::{
     shares,
 };
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
+pub use creature_look::{CreatureLook, CreatureLookError, WornItem, creature_looks};
+pub use creature_model::{
+    Attachment, Bone, BoneTracks, Clip, CreatureModel, CreaturePart, Loop, Movement, Track,
+    creature_model,
+};
 pub use csv_columns::MissingColumn;
 pub use curated::{
     ARENA_FRAMES_DIR, ArenaFrame, BOSS_EFFECTS_DIR, BossEffects, CONSUMABLES_FILE, Consumable,
