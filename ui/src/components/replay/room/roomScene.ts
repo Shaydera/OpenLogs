@@ -27,8 +27,8 @@ import {
   WebGLRenderer,
 } from 'three';
 import { raidRoomUrl } from '../../../gameData';
-import type { BossModel, BossPart } from './bossFile';
-import { BONE_NUMBERS } from './bossPose';
+import type { FigureModel, FigurePart } from './figureFile';
+import { BONE_NUMBERS } from './figurePose';
 import { FIELD_OF_VIEW, type Orbit, type RoomPoint, eyeOf } from './orbit';
 import { type RoomMesh, WEIGHT_MAP_SIDE } from './roomFile';
 import { MIX_CODE, ROOM_FRAGMENT_SHADER, ROOM_VERTEX_SHADER } from './roomShader';
@@ -40,9 +40,9 @@ const ANISOTROPY = 8;
 const UV_NAMES = ['uvA', 'uvB', 'uvC', 'uvD'];
 const MISSING_GREY = 110;
 
-export interface ShownBoss {
+export interface ShownFigure {
   actor: number;
-  /** The rows of a 3 × 4 matrix per bone, which put the resting model where the boss is. */
+  /** The rows of a 3 × 4 matrix per bone, which put the resting model where the figure is. */
   bones: Float32Array<ArrayBuffer>;
   dead: boolean;
 }
@@ -50,9 +50,9 @@ export interface ShownBoss {
 export interface RoomScene {
   /** Whether textures are still on their way. */
   readonly loading: boolean;
-  /** Adds what `render` shows as the boss `actor`. */
-  addModel(actor: number, model: BossModel): void;
-  render(orbit: Orbit, bosses: ShownBoss[], w: number, h: number, ratio: number): void;
+  /** Adds what `render` shows as the figure `actor`. */
+  addModel(actor: number, model: FigureModel): void;
+  render(orbit: Orbit, figures: ShownFigure[], w: number, h: number, ratio: number): void;
   dispose(): void;
 }
 
@@ -68,7 +68,7 @@ interface RoomSceneOptions {
   onLost(): void;
 }
 
-type BossUniforms = { boneRows: { value: DataTexture }; dead: { value: boolean } };
+type FigureUniforms = { boneRows: { value: DataTexture }; dead: { value: boolean } };
 
 const toScene = ([x, y, z]: RoomPoint) => new Vector3(-y, z, -x);
 
@@ -129,7 +129,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
   };
   const mask = (id: number | null | undefined) => (id != null && masks.has(id) ? load(`${id}-mask`, false, hidden) : { value: opaque });
 
-  const materialOf = (mesh: RoomMesh, boss?: BossUniforms): ShaderMaterial => {
+  const materialOf = (mesh: RoomMesh, figure?: FigureUniforms): ShaderMaterial => {
     const { look, mix, textures: layers } = mesh;
     const layer = (id: number | null | undefined) => (id == null ? { value: missing } : load(`${id}`, true, look === 'glow' ? hidden : missing));
     const seeThrough = look === 'blend' || look === 'glow' || look === 'liquid';
@@ -143,7 +143,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
       new ShaderMaterial({
         vertexShader: ROOM_VERTEX_SHADER,
         fragmentShader: ROOM_FRAGMENT_SHADER,
-        defines: boss ? { BOSS: '' } : {},
+        defines: figure ? { FIGURE: '' } : {},
         uniforms: {
           origin: { value: new Vector3(...mesh.origin) },
           size: { value: mesh.size },
@@ -162,7 +162,7 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
           ceiling,
           eye,
           focus,
-          ...boss,
+          ...figure,
         },
         side: mesh.twoSided ? DoubleSide : FrontSide,
         transparent: seeThrough,
@@ -186,10 +186,10 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
     }
   }
 
-  const bodies = new Map<number, { group: Group; uniforms: BossUniforms }>();
-  const geometries = new Map<BossModel, BufferGeometry[]>();
-  const geometriesOf = (model: BossModel) => {
-    const known = geometries.get(model) ?? model.parts.map((part) => kept(bossGeometryOf(part)));
+  const bodies = new Map<number, { group: Group; uniforms: FigureUniforms }>();
+  const geometries = new Map<FigureModel, BufferGeometry[]>();
+  const geometriesOf = (model: FigureModel) => {
+    const known = geometries.get(model) ?? model.parts.map((part) => kept(figureGeometryOf(part)));
     geometries.set(model, known);
     return known;
   };
@@ -217,9 +217,9 @@ export function roomScene(canvas: HTMLCanvasElement, { meshes, masks, level, onC
       scene.add(group);
       bodies.set(actor, { group, uniforms });
     },
-    render(orbit, bosses, w, h, ratio) {
+    render(orbit, figures, w, h, ratio) {
       for (const { group } of bodies.values()) group.visible = false;
-      for (const { actor, bones, dead } of bosses) {
+      for (const { actor, bones, dead } of figures) {
         const body = bodies.get(actor);
         if (!body) continue;
         body.group.visible = true;
@@ -264,7 +264,7 @@ function geometryOf(mesh: RoomMesh): BufferGeometry {
   return geometry;
 }
 
-function bossGeometryOf({ mesh, bones, shares }: BossPart): BufferGeometry {
+function figureGeometryOf({ mesh, bones, shares }: FigurePart): BufferGeometry {
   const geometry = geometryOf(mesh);
   geometry.setAttribute('bones', new BufferAttribute(bones, 4));
   geometry.setAttribute('boneShares', new BufferAttribute(shares, 4, true));

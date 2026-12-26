@@ -46,8 +46,8 @@ mod tests {
 
     #[test]
     fn a_texture_that_cannot_be_read_is_refused() {
-        let paletted = blp(1, [0, RED], [BLUE, 0]);
-        assert!(matches!(tile_jpeg(&paletted), Err(TextureError::Format)));
+        let unpacked = blp(3, [0, RED], [BLUE, 0]);
+        assert!(matches!(tile_jpeg(&unpacked), Err(TextureError::Format)));
 
         let whole = blp(DXT, [0, RED], [BLUE, 0]);
         let cut_off = &whole[..whole.len() - 1];

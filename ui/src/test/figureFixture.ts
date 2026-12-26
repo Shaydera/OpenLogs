@@ -1,7 +1,7 @@
-import type { BossModel } from '../components/replay/room/bossFile';
+import type { FigureModel } from '../components/replay/room/figureFile';
 
 /** Two corners on one bone each: one at the floor, one 4 yd up on a bone that lies 2 yd up and turns a quarter to the west within the first second of its walk. */
-export const bossFixture: BossModel = {
+export const figureFixture: FigureModel = {
   parts: [
     {
       mesh: {

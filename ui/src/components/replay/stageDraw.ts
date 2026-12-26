@@ -9,7 +9,7 @@ import type { EffectState } from './effects';
 import { type StageMap, stageMap } from './mapArt';
 import { type Placement, UNKNOWN_MAP, deathAt, floorAt, goneAfterMs, groupBy, healthAt, placementAt } from './playback';
 import { type StageColors, stageFont } from './stageColors';
-import type { ScreenBox, StageSpot, StageView } from './stageView';
+import { type ScreenBox, type ScreenPoint, type StageSpot, type StageView, tracePolygon } from './stageView';
 import { type MarkerLook, RAID_TARGET_MARKERS, WORLD_MARKERS, traceSymbol } from './worldMarkers';
 
 export const STAGE_PAD_PX = 40;
@@ -21,6 +21,8 @@ export const UNIT_PX: Record<ReplayUnit['kind'], number> = { player: 22, pet: 16
 const WORLD_MARKER_PX = 26;
 const EFFECT_FILL_ALPHA = 0.1;
 const EFFECT_RING_GAP_PX = 4;
+/** Around the feet of a figure. */
+const EFFECT_RING_GAP_YD = 0.4;
 const MAX_EFFECT_RINGS = 3;
 const EFFECT_LABEL_PX = 12;
 const EFFECT_LABEL_GAP_PX = 6;
@@ -187,21 +189,17 @@ export function placeUnits(index: StageIndex, t: number, filters: ReplayFilters,
   return { placed, otherFloor };
 }
 
-/** The unit whose icon is nearest to (`sx`, `sy`) within 14 px, else the foremost one whose body is there, else `null`. */
+/** The icon or player nearest to (`sx`, `sy`) within its reach, else the foremost other unit whose body is there, else `null`. */
 export function hitUnit(placed: PlacedUnit[], sx: number, sy: number): PlacedUnit | null {
-  let best: PlacedUnit | null = null;
-  let bestDistance = HIT_PX;
-  for (const unit of placed) {
-    if (unit.body) continue;
-    const distance = Math.hypot(unit.sx - sx, unit.sy - sy);
-    if (distance <= bestDistance) {
-      best = unit;
-      bestDistance = distance;
-    }
-  }
-  if (best) return best;
-  const under = placed.filter(({ foot, body }) => foot && body && distanceToLine(sx, sy, foot, body.head) <= Math.max(HIT_PX, body.halfWidth));
-  return under.sort((a, b) => a.depth - b.depth)[0] ?? null;
+  const isLarge = ({ stage, body }: PlacedUnit) => body !== null && stage.unit.kind !== 'player';
+  const under = placed.flatMap((unit) => {
+    const { body } = unit;
+    const distance = body ? distanceToLine(sx, sy, body.from, body.to) : Math.hypot(unit.sx - sx, unit.sy - sy);
+    return distance <= Math.max(HIT_PX, body?.halfWidth ?? 0) ? [{ unit, distance }] : [];
+  });
+  const small = under.filter(({ unit }) => !isLarge(unit)).sort((a, b) => a.distance - b.distance);
+  const large = under.filter(({ unit }) => isLarge(unit)).sort((a, b) => a.unit.depth - b.unit.depth);
+  return (small[0] ?? large[0])?.unit ?? null;
 }
 
 function distanceToLine(x: number, y: number, from: { x: number; y: number }, to: { x: number; y: number }): number {
@@ -358,7 +356,7 @@ function drawEffectArea(ctx: CanvasRenderingContext2D, frame: StageFrame, state:
  * is missing. The effect picked in the list gets the innermost, thicker rings and the others' rings fade.
  */
 function drawEffectRings(ctx: CanvasRenderingContext2D, frame: StageFrame, units: PlacedUnit[], drawn: EffectState[]) {
-  const { colors, selected, highlight, selectedEffect } = frame;
+  const { view, colors, selected, highlight, selectedEffect } = frame;
   const byActor = new Map(units.map((unit) => [unit.stage.unit.actor, unit]));
   const ringCount = new Map<number, number>();
   const anyPicked = drawn.some((state) => state.effect === selectedEffect);
@@ -372,7 +370,11 @@ function drawEffectRings(ctx: CanvasRenderingContext2D, frame: StageFrame, units
     ctx.save();
     ctx.globalAlpha = (unit.stale ? 0.5 : 1) * (highlight && !emphasized ? 0.35 : 1) * (anyPicked && !picked ? 0.35 : 1);
     ctx.beginPath();
-    ctx.arc(unit.sx, unit.sy, r, 0, 2 * Math.PI);
+    if (unit.body) {
+      const { ringYd, pxPerYard } = unit.body;
+      const gapYd = Math.max(EFFECT_RING_GAP_YD, EFFECT_RING_GAP_PX / pxPerYard);
+      view.circle(unit.x, unit.y, ringYd + (slot + 1) * gapYd, unit.stage)?.trace(ctx);
+    } else ctx.arc(unit.sx, unit.sy, r, 0, 2 * Math.PI);
     ctx.setLineDash(dashed ? [4, 3] : []);
     ctx.strokeStyle = color;
     ctx.lineWidth = picked ? 3 : 2;
@@ -404,7 +406,7 @@ function traceShape(ctx: CanvasRenderingContext2D, kind: ReplayUnit['kind'], sx:
   else ctx.roundRect(sx - half, sy - half, half * 2, half * 2, kind === 'boss' ? 5 : 3);
 }
 
-function drawImageCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement, sx: number, sy: number, half: number) {
+export function drawImageCover(ctx: CanvasRenderingContext2D, image: HTMLImageElement, sx: number, sy: number, half: number) {
   const side = Math.min(image.naturalWidth, image.naturalHeight);
   ctx.drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, sx - half, sy - half, half * 2, half * 2);
 }
@@ -438,6 +440,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
     ctx.stroke();
   }
   if (!unit.body) drawIcon(ctx, frame, unit, fill);
+  else if (unit.body.arrow && showsFacing(frame, unit)) fillArrow(ctx, unit.body.arrow, colors);
   const raidMarker = activeRaidMarker(stage, frame.t);
   if (raidMarker) {
     const mx = unit.body ? sx : sx + half * 0.8;
@@ -452,7 +455,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
 }
 
 function drawIcon(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit, fill: string) {
-  const { view, colors, layers, selected, highlight } = frame;
+  const { view, colors, selected, highlight } = frame;
   const { stage, sx, sy } = unit;
   const { kind } = stage.unit;
   const half = UNIT_PX[kind] / 2;
@@ -501,18 +504,26 @@ function drawIcon(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
   ctx.lineWidth = round ? 2 : 1;
   ctx.stroke();
 
-  if (layers.facing && !unit.dead) {
+  if (showsFacing(frame, unit)) {
     const [dx, dy] = view.facing(stage, unit);
     const base = half + 2;
     const tip = half + 7;
-    ctx.beginPath();
-    ctx.moveTo(sx + dx * tip, sy + dy * tip);
-    ctx.lineTo(sx + dx * base - dy * 3.5, sy + dy * base + dx * 3.5);
-    ctx.lineTo(sx + dx * base + dy * 3.5, sy + dy * base - dx * 3.5);
-    ctx.closePath();
-    ctx.fillStyle = colors.text;
-    ctx.fill();
+    const arrow: ScreenPoint[] = [
+      [sx + dx * tip, sy + dy * tip],
+      [sx + dx * base - dy * 3.5, sy + dy * base + dx * 3.5],
+      [sx + dx * base + dy * 3.5, sy + dy * base - dx * 3.5],
+    ];
+    fillArrow(ctx, arrow, colors);
   }
+}
+
+const showsFacing = ({ layers }: StageFrame, unit: PlacedUnit) => layers.facing && !unit.dead;
+
+function fillArrow(ctx: CanvasRenderingContext2D, corners: ScreenPoint[], colors: StageColors) {
+  ctx.beginPath();
+  tracePolygon(ctx, corners);
+  ctx.fillStyle = colors.text;
+  ctx.fill();
 }
 
 function drawName(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit) {

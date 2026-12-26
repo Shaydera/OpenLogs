@@ -1,56 +1,58 @@
-//! Puts the listed bosses together from the game's files.
+//! Puts the figures of the 3D view together from the game's files.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 
 use openlogs_gamedata::{
-    BossModel, CreatureLook, Fetch, creature_looks, creature_model, prop_model,
+    CreatureLook, Fetch, creature_looks, creature_model, prop_model, skeleton_file,
 };
 
-use crate::boss_file::Boss;
+use crate::figure_file::Figure;
 use crate::game_files::GameFiles;
 
 /// The kind of texture an item's model leaves open.
 const ITEM_TEXTURE: u32 = 2;
 
-pub struct BuiltBoss {
-    pub boss: Boss,
+pub struct BuiltFigure {
+    pub figure: Figure,
     /// Yards per yard of the model.
     pub scale: f32,
 }
 
-/// The displays of the `listed` bosses. One that cannot be built is an error: the list would
-/// promise a boss the app never shows.
-pub fn build_bosses(
+/// One that cannot be built is an error: the lists would promise a figure the app never shows.
+pub fn build_figures(
     files: &GameFiles<impl Fetch>,
-    listed: &[BossModel],
-) -> Result<BTreeMap<u32, BuiltBoss>, Box<dyn Error>> {
-    let displays: BTreeSet<u32> = listed.iter().map(|boss| boss.display).collect();
-    let displays: Vec<u32> = displays.into_iter().collect();
+    displays: &BTreeSet<u32>,
+) -> Result<BTreeMap<u32, BuiltFigure>, Box<dyn Error>> {
+    let displays: Vec<u32> = displays.iter().copied().collect();
     let looks = creature_looks(&displays, |name| -> Result<_, Box<dyn Error>> {
         Ok(files.table(name)?)
     })?;
     looks
         .into_iter()
         .map(|(display, look)| {
-            let boss = build(files, &look).map_err(|err| format!("display {display}: {err}"))?;
-            println!("Boss display {display} read");
+            let figure = build(files, &look).map_err(|err| format!("display {display}: {err}"))?;
+            println!("Display {display} read");
             let scale = look.scale;
-            Ok((display, BuiltBoss { boss, scale }))
+            Ok((display, BuiltFigure { figure, scale }))
         })
         .collect()
 }
 
-fn build(files: &GameFiles<impl Fetch>, look: &CreatureLook) -> Result<Boss, Box<dyn Error>> {
-    let model = creature_model(&files.file(look.model)?)?;
+fn build(files: &GameFiles<impl Fetch>, look: &CreatureLook) -> Result<Figure, Box<dyn Error>> {
+    let body = files.file(look.model)?;
+    let skeleton = skeleton_file(&body)?
+        .map(|file| files.file(file))
+        .transpose()?;
+    let model = creature_model(&body, skeleton)?;
     let skin = files.file(model.skin())?;
-    let mut boss = Boss {
+    let mut figure = Figure {
         parts: model.parts(&skin, &look.textures, |part| look.shows(part))?,
         bones: model.bones().to_vec(),
         clips: model.clips()?,
         loops: model.loops()?,
     };
-    if boss.parts.is_empty() {
+    if figure.parts.is_empty() {
         return Err("no part of the model can be shown".into());
     }
     for item in &look.worn {
@@ -59,7 +61,7 @@ fn build(files: &GameFiles<impl Fetch>, look: &CreatureLook) -> Result<Boss, Box
             .ok_or_else(|| format!("no attachment point {}", item.attachment))?;
         let worn = prop_model(&files.file(item.model)?)?;
         let textures = BTreeMap::from([(ITEM_TEXTURE, item.texture)]);
-        boss.wear(at, worn.parts_in(&files.file(worn.skin)?, &textures)?)?;
+        figure.wear(at, worn.parts_in(&files.file(worn.skin)?, &textures)?);
     }
-    Ok(boss)
+    Ok(figure)
 }

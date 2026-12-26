@@ -2,14 +2,37 @@
 
 use std::collections::BTreeMap;
 
-use crate::binary::{floats_at, numbers_u32, u16_at, u32_at};
+use crate::binary::{chunk, floats_at, numbers_u32, required, u16_at, u32_at};
 use crate::prop_model::{PropModel, PropPart, VERTEX_BYTES, VERTICES_AT, array, prop_model};
 use crate::raid_maps::RaidMapError;
 
-const CLOCKS_AT: usize = 20;
-const SEQUENCES_AT: usize = 28;
-const BONES_AT: usize = 44;
-const ATTACHMENTS_AT: usize = 240;
+/// Where a list stands: in the model, or in a chunk of the file that keeps the model's bones.
+struct ListPlace {
+    in_model: usize,
+    chunk: &'static [u8; 4],
+    in_chunk: usize,
+}
+
+const CLOCKS: ListPlace = ListPlace {
+    in_model: 20,
+    chunk: b"1SKS",
+    in_chunk: 0,
+};
+const SEQUENCES: ListPlace = ListPlace {
+    in_model: 28,
+    chunk: b"1SKS",
+    in_chunk: 8,
+};
+const BONES: ListPlace = ListPlace {
+    in_model: 44,
+    chunk: b"1BKS",
+    in_chunk: 0,
+};
+const ATTACHMENTS: ListPlace = ListPlace {
+    in_model: 240,
+    chunk: b"1AKS",
+    in_chunk: 0,
+};
 const SEQUENCE_BYTES: usize = 64;
 const BONE_BYTES: usize = 88;
 const ATTACHMENT_BYTES: usize = 40;
@@ -99,19 +122,33 @@ pub struct Attachment {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreaturePart {
     pub part: PropPart,
-    pub bones: Vec<[u8; 4]>,
+    pub bones: Vec<[u16; 4]>,
     pub weights: Vec<[u8; 4]>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreatureModel {
     body: PropModel,
+    skeleton: Option<Vec<u8>>,
     bones: Vec<Bone>,
 }
 
-pub fn creature_model(m2: &[u8]) -> Result<CreatureModel, RaidMapError> {
-    let body = prop_model(m2)?;
-    let bones = array(body.data(), BONES_AT, BONE_BYTES)?
+/// The file that keeps the model's bones and movements, if the model does not.
+pub fn skeleton_file(m2: &[u8]) -> Result<Option<u32>, RaidMapError> {
+    chunk(m2, b"DIKS")?
+        .map(|file| u32_at(file, 0).ok_or(RaidMapError::Truncated))
+        .transpose()
+}
+
+/// `skeleton` holds the [`skeleton_file`].
+pub fn creature_model(m2: &[u8], skeleton: Option<Vec<u8>>) -> Result<CreatureModel, RaidMapError> {
+    let mut model = CreatureModel {
+        body: prop_model(m2)?,
+        skeleton,
+        bones: Vec::new(),
+    };
+    model.bones = model
+        .list(&BONES, BONE_BYTES)?
         .chunks_exact(BONE_BYTES)
         .map(|bone| {
             let parent = u16_at(bone, 8).ok_or(RaidMapError::Truncated)?;
@@ -121,10 +158,10 @@ pub fn creature_model(m2: &[u8]) -> Result<CreatureModel, RaidMapError> {
             })
         })
         .collect::<Result<Vec<_>, RaidMapError>>()?;
-    if bones.is_empty() {
+    if model.bones.is_empty() {
         return Err(RaidMapError::BonesElsewhere);
     }
-    Ok(CreatureModel { body, bones })
+    Ok(model)
 }
 
 impl CreatureModel {
@@ -133,13 +170,26 @@ impl CreatureModel {
         self.body.skin
     }
 
+    fn list(&self, place: &ListPlace, entry_bytes: usize) -> Result<&[u8], RaidMapError> {
+        let (data, at) = self.source(place)?;
+        array(data, at, entry_bytes)
+    }
+
+    /// The bytes that everything in the list counts its offsets in, and the list's place there.
+    fn source(&self, place: &ListPlace) -> Result<(&[u8], usize), RaidMapError> {
+        Ok(match &self.skeleton {
+            None => (self.body.data(), place.in_model),
+            Some(file) => (required(file, place.chunk)?, place.in_chunk),
+        })
+    }
+
     /// Parents stand before their children.
     pub fn bones(&self) -> &[Bone] {
         &self.bones
     }
 
     pub fn attachment(&self, point: u32) -> Option<Attachment> {
-        let attachments = array(self.body.data(), ATTACHMENTS_AT, ATTACHMENT_BYTES).ok()?;
+        let attachments = self.list(&ATTACHMENTS, ATTACHMENT_BYTES).ok()?;
         let found = attachments
             .chunks_exact(ATTACHMENT_BYTES)
             .find(|attachment| u32_at(attachment, 0) == Some(point))?;
@@ -172,14 +222,17 @@ impl CreatureModel {
             .map(|(part, origins)| CreaturePart {
                 part,
                 weights: fours(&origins, 12),
-                bones: fours(&origins, 16),
+                bones: fours(&origins, 16)
+                    .into_iter()
+                    .map(|bones| bones.map(u16::from))
+                    .collect(),
             })
             .collect())
     }
 
     /// The movements the model has, without those of [`CreatureModel::loops`].
     pub fn clips(&self) -> Result<Vec<Clip>, RaidMapError> {
-        let sequences = array(self.body.data(), SEQUENCES_AT, SEQUENCE_BYTES)?;
+        let sequences = self.list(&SEQUENCES, SEQUENCE_BYTES)?;
         let mut clips = Vec::new();
         for movement in Movement::ALL {
             let found = sequences
@@ -206,7 +259,7 @@ impl CreatureModel {
     }
 
     pub fn loops(&self) -> Result<Vec<Loop>, RaidMapError> {
-        let clocks = numbers_u32(array(self.body.data(), CLOCKS_AT, 4)?);
+        let clocks = numbers_u32(self.list(&CLOCKS, 4)?);
         let mut loops = Vec::new();
         for (clock, &length_ms) in (0u16..).zip(&clocks) {
             let bones = self.tracks(Some(clock), 0)?;
@@ -220,13 +273,14 @@ impl CreatureModel {
     /// What the bones do in the movement `index`, of the tracks that run on `clock`.
     fn tracks(&self, clock: Option<u16>, index: usize) -> Result<Vec<BoneTracks>, RaidMapError> {
         let mut tracks = Vec::new();
-        let bones = array(self.body.data(), BONES_AT, BONE_BYTES)?.chunks_exact(BONE_BYTES);
+        let (data, at) = self.source(&BONES)?;
+        let bones = array(data, at, BONE_BYTES)?.chunks_exact(BONE_BYTES);
         for (bone, entry) in (0u16..).zip(bones) {
             let read = BoneTracks {
                 bone,
-                moves: self.track(entry, MOVES_AT, clock, index, 12, floats_at)?,
-                turns: self.track(entry, TURNS_AT, clock, index, 8, turn_at)?,
-                scales: self.track(entry, SCALES_AT, clock, index, 12, floats_at)?,
+                moves: track(data, &entry[MOVES_AT..], clock, index, 12, floats_at)?,
+                turns: track(data, &entry[TURNS_AT..], clock, index, 8, turn_at)?,
+                scales: track(data, &entry[SCALES_AT..], clock, index, 12, floats_at)?,
             };
             if !(read.moves.is_empty() && read.turns.is_empty() && read.scales.is_empty()) {
                 tracks.push(read);
@@ -234,41 +288,40 @@ impl CreatureModel {
         }
         Ok(tracks)
     }
+}
 
-    fn track<const N: usize>(
-        &self,
-        bone: &[u8],
-        at: usize,
-        clock: Option<u16>,
-        index: usize,
-        value_bytes: usize,
-        value_at: fn(&[u8], usize) -> Option<[f32; N]>,
-    ) -> Result<Track<N>, RaidMapError> {
-        let mut track = Track {
-            times: Vec::new(),
-            values: Vec::new(),
-        };
-        if u16_at(bone, at + 2) != Some(clock.unwrap_or(u16::MAX)) {
-            return Ok(track);
-        }
-        let data = self.body.data();
-        let list = |field: usize, entry_bytes: usize| -> Result<&[u8], RaidMapError> {
-            let lists = u32_at(bone, field + 4).ok_or(RaidMapError::Truncated)? as usize;
-            if u32_at(bone, field).is_none_or(|count| index >= count as usize) {
-                return Ok(&[]);
-            }
-            array(data, lists + index * LIST_BYTES, entry_bytes)
-        };
-        track.times = numbers_u32(list(at + 4, 4)?);
-        track.values = list(at + 12, value_bytes)?
-            .chunks_exact(value_bytes)
-            .filter_map(|value| value_at(value, 0))
-            .collect();
-        if track.times.len() != track.values.len() {
-            return Err(RaidMapError::Truncated);
-        }
-        Ok(track)
+/// The track whose description starts `header`; its lists lie in `data`.
+fn track<const N: usize>(
+    data: &[u8],
+    header: &[u8],
+    clock: Option<u16>,
+    index: usize,
+    value_bytes: usize,
+    value_at: fn(&[u8], usize) -> Option<[f32; N]>,
+) -> Result<Track<N>, RaidMapError> {
+    let mut track = Track {
+        times: Vec::new(),
+        values: Vec::new(),
+    };
+    if u16_at(header, 2) != Some(clock.unwrap_or(u16::MAX)) {
+        return Ok(track);
     }
+    let list = |field: usize, entry_bytes: usize| -> Result<&[u8], RaidMapError> {
+        let lists = u32_at(header, field + 4).ok_or(RaidMapError::Truncated)? as usize;
+        if u32_at(header, field).is_none_or(|count| index >= count as usize) {
+            return Ok(&[]);
+        }
+        array(data, lists + index * LIST_BYTES, entry_bytes)
+    };
+    track.times = numbers_u32(list(4, 4)?);
+    track.values = list(12, value_bytes)?
+        .chunks_exact(value_bytes)
+        .filter_map(|value| value_at(value, 0))
+        .collect();
+    if track.times.len() != track.values.len() {
+        return Err(RaidMapError::Truncated);
+    }
+    Ok(track)
 }
 
 fn turn_at(bytes: &[u8], at: usize) -> Option<[f32; 4]> {

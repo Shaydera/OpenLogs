@@ -10,8 +10,8 @@ export interface StageSpot {
   depth: number;
   /** Where a unit whose icon floats above it stands; `null` on the flat map. */
   foot: { x: number; y: number; ring: StageCircle | null } | null;
-  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line from its foot to its head. */
-  body: { head: { x: number; y: number }; halfWidth: number } | null;
+  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line through its body, with a ring of `ringYd` around its feet and an `arrow` in front of that to where it looks. */
+  body: { from: { x: number; y: number }; to: { x: number; y: number }; halfWidth: number; ringYd: number; pxPerYard: number; arrow: ScreenPoint[] | null } | null;
 }
 
 export type ScreenBox = { left: number; right: number; top: number; bottom: number };
@@ -31,18 +31,20 @@ export function circleThrough(outline: ScreenPoint[]): StageCircle {
     right: Math.max(...xs),
     top: Math.min(...ys),
     bottom: Math.max(...ys),
-    trace(ctx) {
-      outline.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-      ctx.closePath();
-    },
+    trace: (ctx) => tracePolygon(ctx, outline),
   };
+}
+
+export function tracePolygon(ctx: CanvasRenderingContext2D, corners: ScreenPoint[]) {
+  corners.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.closePath();
 }
 
 /** Where the world lands on a stage of `w` × `h` px. Whatever lies behind the viewer is `null`. */
 export interface StageView {
   w: number;
   h: number;
-  unit(stage: StageUnit, at: { x: number; y: number }): StageSpot | null;
+  unit(stage: StageUnit, at: { x: number; y: number; facing: number; dead: boolean }): StageSpot | null;
   spot(x: number, y: number): StageSpot | null;
   /** `around` is the unit the circle goes along with, if any. */
   circle(x: number, y: number, radiusYd: number, around?: StageUnit): StageCircle | null;

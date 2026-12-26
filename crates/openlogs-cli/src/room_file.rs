@@ -1,7 +1,8 @@
 //! A boss room for the 3D view in one file. Unzipped (gzip), it is, all little-endian:
 //!
 //! 1. the length of the header in bytes, a `u32`
-//! 2. the header: JSON that lists the meshes, filled up with spaces to a multiple of 4
+//! 2. the header: JSON that lists the meshes and names the unseen `floor` the game lets units
+//!    walk on in buildings, filled up with spaces to a multiple of 4
 //! 3. the meshes' data; the header's offsets count from its start
 //!
 //! Places are in yards from the room's centre and floor: x north, y west, z up. A `liquid`
@@ -17,7 +18,7 @@ use openlogs_gamedata::{
 };
 use serde::Serialize;
 
-use crate::mesh_file::{Bounds, Data, Mesh, MeshHeader, MeshMix, packed};
+use crate::mesh_file::{Bounds, Data, Mesh, MeshHeader, MeshMix, ShapeHeader, packed};
 
 /// Yards below and above the floor that belong to the room.
 const BELOW: f32 = 60.0;
@@ -30,6 +31,15 @@ pub struct RoomBuilder {
     surfaces: BTreeMap<SurfaceKind, Surface>,
     grounds: Vec<Mesh>,
     props: Vec<Prop>,
+    floor: Floor,
+}
+
+#[derive(Default)]
+struct Floor {
+    places: Vec<[f32; 3]>,
+    /// Index of each place already in `places`, by its bits.
+    known: HashMap<[u32; 3], u32>,
+    triangles: Vec<[u32; 3]>,
 }
 
 /// Triangles that look alike share a mesh.
@@ -58,6 +68,8 @@ struct Prop {
 #[derive(Serialize)]
 struct Header {
     meshes: Vec<MeshHeader>,
+    /// `null` where nothing but the ground is walked on.
+    floor: Option<ShapeHeader>,
 }
 
 /// The corners without the texture places of layers that show nowhere between them, so that these
@@ -97,6 +109,7 @@ impl RoomBuilder {
             surfaces: BTreeMap::new(),
             grounds: Vec::new(),
             props: Vec::new(),
+            floor: Floor::default(),
         }
     }
 
@@ -118,6 +131,19 @@ impl RoomBuilder {
                 two_sided: material.two_sided,
             };
             self.add_surface(corners, &kind);
+        }
+    }
+
+    /// Adds those `triangles`, in log coordinates, that units can stand on in the room.
+    pub fn add_floor(&mut self, triangles: &[[[f32; 3]; 3]]) {
+        for triangle in triangles {
+            let [a, b, c] = triangle;
+            let faces_up = (b[0] - a[0]) * (c[1] - a[1]) > (c[0] - a[0]) * (b[1] - a[1]);
+            let bounds = Bounds::of(triangle);
+            if faces_up && self.reaches(bounds.min, bounds.max) {
+                let places = triangle.map(|place| self.seen_from_centre(place));
+                self.floor.add(places);
+            }
         }
     }
 
@@ -230,8 +256,7 @@ impl RoomBuilder {
         }
     }
 
-    /// Adds a model that units stand on: the app takes their heights from the room's surfaces, not
-    /// from its props.
+    /// Adds a model that units stand on, which they do not on the room's other props.
     pub fn add_floor_prop(&mut self, parts: &[PropPart], place: &Place) {
         for part in parts {
             let material = Material {
@@ -260,6 +285,11 @@ impl RoomBuilder {
                 .map(|triangle| triangle.placed(place))
                 .collect();
             self.add_triangles(&triangles, &[material]);
+            let places: Vec<_> = triangles
+                .iter()
+                .map(|triangle| triangle.corners.map(|corner| corner.at))
+                .collect();
+            self.add_floor(&places);
         }
     }
 
@@ -303,7 +333,11 @@ impl RoomBuilder {
             .iter()
             .map(|mesh| data.add(mesh, missing))
             .collect();
-        packed(&Header { meshes }, &data)
+        let Floor {
+            places, triangles, ..
+        } = &self.floor;
+        let floor = (!triangles.is_empty()).then(|| data.add_shape(places, triangles));
+        packed(&Header { meshes, floor }, &data)
     }
 
     fn meshes(&self) -> Vec<Cow<'_, Mesh>> {
@@ -367,6 +401,19 @@ fn between(from: &Corner, to: &Corner, share: f32) -> Corner {
         uvs: array::from_fn(|set| array::from_fn(|at| mix(from.uvs[set][at], to.uvs[set][at]))),
         color: bytes(from.color, to.color),
         weights: bytes(from.weights, to.weights),
+    }
+}
+
+impl Floor {
+    fn add(&mut self, triangle: [[f32; 3]; 3]) {
+        self.triangles.push(triangle.map(|place| {
+            let next = self.places.len() as u32;
+            let index = *self.known.entry(place.map(f32::to_bits)).or_insert(next);
+            if index == next {
+                self.places.push(place);
+            }
+            index
+        }));
     }
 }
 
@@ -730,10 +777,61 @@ mod tests {
         assert_eq!(data[color..color + 3], [115, 179, 23]);
     }
 
+    /// The places of the triangles units walk on.
+    fn floor_places(room: &RoomBuilder) -> Vec<[f32; 3]> {
+        let (header, data) = mesh_file::testing::unpacked(&room.finish(&BTreeSet::new()).unwrap());
+        let floor = &header["floor"];
+        let number = |field: &str| floor[field].as_u64().unwrap() as usize;
+        let u16_at = |at: usize| u16::from_le_bytes([data[at], data[at + 1]]);
+        let step = floor["size"].as_f64().unwrap() / f64::from(u16::MAX);
+        let place = |corner: usize| {
+            array::from_fn(|axis| {
+                let steps = f64::from(u16_at(number("position") + corner * 8 + axis * 2));
+                (floor["origin"][axis].as_f64().unwrap() + steps * step).round() as f32
+            })
+        };
+        assert_eq!(floor["wide"], false);
+        (0..number("count"))
+            .map(|index| place(usize::from(u16_at(number("indices") + index * 2))))
+            .collect()
+    }
+
+    #[test]
+    fn the_floor_is_what_faces_up_in_the_room() {
+        let up = [
+            [1000.0, 500.0, 42.0],
+            [1010.0, 500.0, 42.0],
+            [1010.0, 510.0, 42.0],
+        ];
+        let [a, b, c] = up;
+        let far = up.map(|[x, y, z]| [x + 200.0, y, z]);
+        let wider_than_the_room = [
+            [0.0, 0.0, 40.0],
+            [3000.0, 0.0, 40.0],
+            [1000.0, 3000.0, 40.0],
+        ];
+        let mut room = builder();
+        room.add_floor(&[up, [a, c, b], far]);
+        let mut wide = builder();
+        wide.add_floor(&[wider_than_the_room]);
+
+        assert_eq!(
+            floor_places(&room),
+            [[0.0, 0.0, 2.0], [10.0, 0.0, 2.0], [10.0, 10.0, 2.0]]
+        );
+        assert_eq!(floor_places(&wide).len(), 3);
+        assert!(meshes(&room).is_empty());
+    }
+
     #[test]
     fn a_floor_prop_is_a_surface_that_starts_where_it_stands() {
         let mut room = builder();
         room.add_floor_prop(&[barrel(4.0)], &Place::moved([1020.0, 490.0, FLOOR + 2.0]));
+
+        assert_eq!(
+            floor_places(&room),
+            [[20.0, -10.0, 2.0], [24.0, -10.0, 2.0], [20.0, -6.0, 2.0]]
+        );
 
         let [floor] = &meshes(&room)[..] else {
             panic!("one mesh expected");

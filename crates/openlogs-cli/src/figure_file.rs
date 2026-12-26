@@ -1,9 +1,8 @@
-//! A boss for the 3D view in one file: a [`crate::mesh_file`] whose corners hang on bones, with the
+//! A figure for the 3D view in one file: a [`crate::mesh_file`] whose corners hang on bones, with the
 //! bones and how they move. Places are in yards of the model: x where it looks, z up.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use std::num::TryFromIntError;
 
 use openlogs_gamedata::{
     Attachment, Bone, BoneTracks, Clip, CreaturePart, Look, Loop, Movement, PLAIN, PropPart, Track,
@@ -16,7 +15,7 @@ use crate::mesh_file::{Data, Mesh, MeshHeader, MeshMix, packed};
 /// Corners name their bones by a byte.
 const MAX_BONES: usize = 256;
 
-pub struct Boss {
+pub struct Figure {
     pub parts: Vec<CreaturePart>,
     pub bones: Vec<Bone>,
     pub clips: Vec<Clip>,
@@ -25,7 +24,7 @@ pub struct Boss {
 
 #[derive(Serialize)]
 struct Header {
-    meshes: Vec<BossMeshHeader>,
+    meshes: Vec<FigureMeshHeader>,
     /// Parents stand before their children.
     skeleton: Vec<BoneHeader>,
     clips: Vec<ClipHeader>,
@@ -35,7 +34,7 @@ struct Header {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct BossMeshHeader {
+struct FigureMeshHeader {
     #[serde(flatten)]
     mesh: MeshHeader,
     /// Four `u8` for each corner: indices into the skeleton.
@@ -78,21 +77,19 @@ struct TrackHeader {
     values: usize,
 }
 
-impl Boss {
+impl Figure {
     /// Fixes a model of its own to the body.
-    pub fn wear(&mut self, at: Attachment, parts: Vec<PropPart>) -> Result<(), TryFromIntError> {
-        let bone = u8::try_from(at.bone)?;
+    pub fn wear(&mut self, at: Attachment, parts: Vec<PropPart>) {
         for mut part in parts {
             for place in &mut part.places {
                 *place = std::array::from_fn(|axis| place[axis] + at.place[axis]);
             }
             self.parts.push(CreaturePart {
-                bones: vec![[bone, 0, 0, 0]; part.places.len()],
+                bones: vec![[at.bone, 0, 0, 0]; part.places.len()],
                 weights: vec![[u8::MAX, 0, 0, 0]; part.places.len()],
                 part,
             });
         }
-        Ok(())
     }
 
     /// The textures in use, and whether their transparency shows.
@@ -157,7 +154,7 @@ impl Boss {
         for part in &self.parts {
             for (bones, weights) in part.bones.iter().zip(&part.weights) {
                 for (&bone, _) in bones.iter().zip(weights).filter(|(_, weight)| **weight > 0) {
-                    let mut next = Some(u16::from(bone));
+                    let mut next = Some(bone);
                     while let Some(bone) = next.filter(|bone| carrying.insert(*bone)) {
                         next = self.bones[usize::from(bone)].parent;
                     }
@@ -168,7 +165,7 @@ impl Boss {
     }
 }
 
-fn add_part(data: &mut Data, part: &CreaturePart, kept: &BTreeMap<u16, usize>) -> BossMeshHeader {
+fn add_part(data: &mut Data, part: &CreaturePart, kept: &BTreeMap<u16, usize>) -> FigureMeshHeader {
     let CreaturePart {
         part,
         bones,
@@ -189,8 +186,8 @@ fn add_part(data: &mut Data, part: &CreaturePart, kept: &BTreeMap<u16, usize>) -
         triangles: part.triangles.clone(),
         instances: None,
     };
-    let in_file = |bone: &u8| kept.get(&u16::from(*bone)).map_or(0, |&bone| bone as u8);
-    BossMeshHeader {
+    let in_file = |bone: &u16| kept.get(bone).map_or(0, |&bone| bone as u8);
+    FigureMeshHeader {
         mesh: data.add(&mesh, &BTreeSet::new()),
         bones: data.put(bones.as_flattened().iter().map(in_file)),
         bone_shares: data.put(
@@ -334,8 +331,8 @@ mod tests {
         }
     }
 
-    fn boss() -> Boss {
-        Boss {
+    fn figure() -> Figure {
+        Figure {
             parts: vec![body()],
             bones: bones(),
             clips: vec![Clip {
@@ -354,8 +351,8 @@ mod tests {
     }
 
     #[test]
-    fn a_boss_file_can_be_read_back() {
-        let (header, data) = unpacked(&boss().finish().unwrap());
+    fn a_figure_file_can_be_read_back() {
+        let (header, data) = unpacked(&figure().finish().unwrap());
 
         let mesh = &header["meshes"][0];
         assert_eq!(mesh["textures"], json!([TEXTURE]));
@@ -398,18 +395,25 @@ mod tests {
 
     #[test]
     fn a_worn_item_follows_its_bone() {
-        let mut boss = boss();
+        let mut figure = figure();
+        figure.bones.resize(
+            301,
+            Bone {
+                parent: None,
+                pivot: [0.0, 0.0, 9.0],
+            },
+        );
         let shoulder = Attachment {
-            bone: 2,
+            bone: 300,
             place: [0.0, 5.0, 0.0],
         };
 
-        boss.wear(shoulder, vec![triangle()]).unwrap();
+        figure.wear(shoulder, vec![triangle()]);
 
-        let (header, data) = unpacked(&boss.finish().unwrap());
+        let (header, data) = unpacked(&figure.finish().unwrap());
         let worn = &header["meshes"][1];
         assert_eq!(worn["origin"], json!([0.0, 5.0, 0.0]));
         let bone = usize::from(numbers::<4>(&data, &worn["bones"], 1)[0][0]);
-        assert_eq!(header["skeleton"][bone]["pivot"], json!([0.0, 0.0, 2.0]));
+        assert_eq!(header["skeleton"][bone]["pivot"], json!([0.0, 0.0, 9.0]));
     }
 }
