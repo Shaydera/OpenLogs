@@ -7,7 +7,8 @@ use openlogs_gamedata::{
     BOSS_MODELS, Cover, FOREVER_PRODUCT, Fetch, Liquid, LiquidKind, PLAYER_MODELS, Place, Placed,
     PropPart, RAID_ROOMS, RETAIL_PRODUCT, RaidGame, RaidMapError, RaidRoom, Triangle, building,
     ground, ground_liquids, group_liquid, group_triangles, has_big_alpha, latest_build,
-    map_building, placed_buildings, placed_props, prop_model, tiles_around, wdt_files,
+    map_building, placed_buildings, placed_props, prop_model, tiles_around, walkable_triangles,
+    wdt_files,
 };
 use serde::Serialize;
 use thiserror::Error;
@@ -22,7 +23,7 @@ use crate::texture::TextureError;
 const INDEX_FILE: &str = "rooms.json";
 const MB: usize = 1_000_000;
 const MAX_ROOM_BYTES: usize = 7 * MB;
-const MAX_ROOMS_BYTES: usize = 34 * MB;
+const MAX_ROOMS_BYTES: usize = 35 * MB;
 const MAX_MODEL_BYTES: usize = 3 * MB / 2;
 const MAX_MODELS_BYTES: usize = 16 * MB;
 const TEXTURE_SIDES: [usize; 2] = [512, 256];
@@ -341,6 +342,11 @@ fn add_building(
             .map(|triangle| triangle.placed(&placed.place))
             .collect();
         built.add_triangles(&triangles, &model.materials);
+        let walkable: Vec<[[f32; 3]; 3]> = walkable_triangles(&group)?
+            .iter()
+            .map(|triangle| triangle.map(|corner| placed.place.apply(corner)))
+            .collect();
+        built.add_floor(&walkable);
     }
     let shown = placed
         .prop_sets

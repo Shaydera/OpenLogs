@@ -61,7 +61,7 @@ function canDraw(): boolean {
 /** Loads a boss room. Rejects when that is not possible on this machine, the download fails or `signal` aborts it. */
 export async function openRoom({ room, masks, models, players, index, onChange, onLost, signal }: RoomOptions): Promise<OpenRoom> {
   if (!canDraw()) throw new Error('WebGL 2 is not available');
-  const meshes = readRoom(await loadPacked(room.file, signal));
+  const model = readRoom(await loadPacked(room.file, signal));
   signal.throwIfAborted();
 
   const canvas = document.createElement('canvas');
@@ -82,8 +82,8 @@ export async function openRoom({ room, masks, models, players, index, onChange, 
       redraw();
     },
   });
-  const camera = roomCamera(room, index, floorMap(meshes, room.radius), figures.bodyOf);
-  const scene = roomScene(canvas, { meshes, masks: new Set(masks), level: camera.level, onChange: redraw, onLost });
+  const camera = roomCamera(room, index, floorMap(model, room.radius), figures.bodyOf);
+  const scene = roomScene(canvas, { meshes: model.meshes, masks: new Set(masks), level: camera.level, onChange: redraw, onLost });
   return {
     canvas,
     camera,

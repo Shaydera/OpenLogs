@@ -11,7 +11,7 @@ const answers = vi.hoisted(() => new Map<string, () => Promise<ArrayBuffer>>());
 const downloaded = async () => new ArrayBuffer(0);
 const scene = { loading: false, addModel: vi.fn(), render: vi.fn<RoomScene['render']>(), dispose: vi.fn() };
 vi.mock('./roomScene', () => ({ roomScene: () => scene }));
-vi.mock('./roomFile', async (importOriginal) => ({ ...(await importOriginal<typeof import('./roomFile')>()), loadPacked: (file: string) => answers.get(file)!(), readRoom: () => [] }));
+vi.mock('./roomFile', async (importOriginal) => ({ ...(await importOriginal<typeof import('./roomFile')>()), loadPacked: (file: string) => answers.get(file)!(), readRoom: () => ({ meshes: [], floor: null }) }));
 vi.mock('./figureFile', () => ({ readFigure: () => figureFixture }));
 
 const index = indexStage(replayFixture, null);

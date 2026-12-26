@@ -39,7 +39,7 @@ pub use boss_models::{BOSS_MODELS, BossModel};
 pub use boss_portraits::{BossPortraitError, BossPortraitTable};
 pub use building::{
     Building, Corner, Look, Material, Mix, PLAIN, Part, Prop, Triangle, building, group_triangles,
-    shares,
+    shares, walkable_triangles,
 };
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
 pub use creature_look::{CreatureLook, CreatureLookError, WornItem, creature_looks};

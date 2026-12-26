@@ -1,4 +1,6 @@
-use openlogs_gamedata::{Building, Look, Mix, RaidMapError, building, group_triangles};
+use openlogs_gamedata::{
+    Building, Look, Mix, RaidMapError, building, group_triangles, walkable_triangles,
+};
 
 const GROUP_HEADER_BYTES: usize = 68;
 
@@ -217,12 +219,43 @@ fn a_group_gives_its_drawn_triangles_with_their_material() {
     assert_eq!((last.at, last.uvs[0]), ([0.0, 1.0, 5.0], [0.0, 1.0]));
 }
 
+/// Which of the square's halves one can walk on: the first is drawn, the second is not.
+fn walkable(flags: &[u8]) -> Vec<[[f32; 3]; 3]> {
+    let name = if flags.len() == 4 { b"MOPY" } else { b"MPY2" };
+    let more = [chunk(name, flags)];
+    walkable_triangles(&group_with(&[0, 1, 2, 0, 2, 3], &[batch(0, 3, 0)], &more)).unwrap()
+}
+
+#[test]
+fn units_walk_on_unseen_surfaces_but_not_on_mere_details() {
+    let (detail, collides, drawn) = (4, 8, 32);
+    let first = [[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [1.0, 1.0, 5.0]];
+    let second = [[0.0, 0.0, 5.0], [1.0, 1.0, 5.0], [0.0, 1.0, 5.0]];
+
+    assert_eq!(walkable(&[drawn | detail, 0, 0, 0xFF]), [second]);
+    assert_eq!(walkable(&[drawn, 0, detail, 0]), [first]);
+    assert_eq!(walkable(&[drawn | detail, 0, collides, 0]), [second]);
+}
+
+#[test]
+fn a_part_with_more_materials_names_them_in_two_bytes() {
+    let detail = [36, 0, 0xFF, 0];
+    let unseen = [0, 0, 0xFF, 0xFF];
+
+    assert_eq!(walkable(&[detail, unseen].concat()).len(), 1);
+}
+
 #[test]
 fn a_group_whose_triangles_point_past_its_corners_is_an_error() {
-    let file = group(&[0, 1, 9], &[batch(0, 3, 0)]);
+    let more = [chunk(b"MOPY", &[0, 0xFF])];
+    let file = group_with(&[0, 1, 9], &[batch(0, 3, 0)], &more);
 
     assert!(matches!(
         group_triangles(&file),
+        Err(RaidMapError::Truncated)
+    ));
+    assert!(matches!(
+        walkable_triangles(&file),
         Err(RaidMapError::Truncated)
     ));
 }

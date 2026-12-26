@@ -1,4 +1,4 @@
-import type { RoomLook, RoomMesh } from './roomFile';
+import type { RoomLook, RoomModel, RoomShape } from './roomFile';
 
 /** Heights of what one can stand on, in yards from the room's centre and floor. */
 export interface FloorMap {
@@ -16,12 +16,14 @@ const LEDGE_YD = 3;
 /** Lets a point on the edge between two triangles belong to both. */
 const EDGE = -1e-6;
 
-/** Where surfaces lie above each other, the one nearest to the room's floor counts, or what covers that one. */
-export function floorMap(meshes: RoomMesh[], radius: number): FloorMap {
+/**
+ * Where surfaces lie above each other, the one nearest to the room's floor counts, or what covers that one.
+ * What one only sees in a building, such as a grate and the shaft below it, counts where nothing there can be walked on.
+ */
+export function floorMap({ meshes, floor }: RoomModel, radius: number): FloorMap {
   const side = Math.floor((2 * radius) / CELL_YD) + 1;
-  const heights = new Float32Array(side * side).fill(NaN);
 
-  const overCells = ({ positions, origin, size, indices, look }: RoomMesh, visit: (cell: number, z: number) => void) => {
+  const overCells = ({ positions, origin, size, indices, look }: RoomShape & { look?: RoomLook }, visit: (cell: number, z: number) => void) => {
     const step = size / 65535;
     const column = (vertex: number) => (origin[0] + positions[vertex * 4] * step + radius) / CELL_YD;
     const row = (vertex: number) => (origin[1] + positions[vertex * 4 + 1] * step + radius) / CELL_YD;
@@ -50,16 +52,25 @@ export function floorMap(meshes: RoomMesh[], radius: number): FloorMap {
     }
   };
 
+  const nearestOf = (shapes: RoomShape[]) => {
+    const nearest = new Float32Array(side * side).fill(NaN);
+    for (const shape of shapes) {
+      overCells(shape, (cell, z) => {
+        if (Math.abs(z) < REACH_YD && !(Math.abs(nearest[cell]) <= Math.abs(z))) nearest[cell] = z;
+      });
+    }
+    return nearest;
+  };
+
   const standable = meshes.filter(({ look, instances }) => !instances && STANDABLE.has(look));
-  for (const mesh of standable) {
-    overCells(mesh, (cell, z) => {
-      if (Math.abs(z) < REACH_YD && !(Math.abs(heights[cell]) <= Math.abs(z))) heights[cell] = z;
-    });
-  }
-  const nearest = heights.slice();
-  for (const mesh of standable) {
-    if (mesh.look === 'liquid') continue;
-    overCells(mesh, (cell, z) => {
+  const unseen = floor ? [floor] : [];
+  const walkable = [...unseen, ...standable.filter(({ mix }) => mix === 'ground')];
+  const walked = nearestOf(walkable);
+  const walkedOrSwum = nearestOf([...walkable, ...standable.filter(({ look }) => look === 'liquid')]);
+  const nearest = nearestOf(standable).map((seen, cell) => (Number.isNaN(walked[cell]) ? seen : walkedOrSwum[cell]));
+  const heights = nearest.slice();
+  for (const shape of [...unseen, ...standable.filter(({ look }) => look !== 'liquid')]) {
+    overCells(shape, (cell, z) => {
       if (z > heights[cell] && z < nearest[cell] + COVER_YD) heights[cell] = z;
     });
   }
