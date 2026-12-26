@@ -193,8 +193,8 @@ export function placeUnits(index: StageIndex, t: number, filters: ReplayFilters,
 export function hitUnit(placed: PlacedUnit[], sx: number, sy: number): PlacedUnit | null {
   const isLarge = ({ stage, body }: PlacedUnit) => body !== null && stage.unit.kind !== 'player';
   const under = placed.flatMap((unit) => {
-    const { foot, body } = unit;
-    const distance = foot && body ? distanceToLine(sx, sy, foot, body.head) : Math.hypot(unit.sx - sx, unit.sy - sy);
+    const { body } = unit;
+    const distance = body ? distanceToLine(sx, sy, body.from, body.to) : Math.hypot(unit.sx - sx, unit.sy - sy);
     return distance <= Math.max(HIT_PX, body?.halfWidth ?? 0) ? [{ unit, distance }] : [];
   });
   const small = under.filter(({ unit }) => !isLarge(unit)).sort((a, b) => a.distance - b.distance);

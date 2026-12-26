@@ -128,13 +128,13 @@ describe('the 3D replay', () => {
     it('shows the units on every floor of the room', async () => {
       show({ ...inRoom, tracks: [still(1, 100, 200, 2001), still(2, 105, 205, 2001), still(3, 130, 230, 2002)] });
       await enter();
-      expect(screen.queryByRole('note', { name: /on another floor/ })).toBeNull();
+      await vi.waitFor(() => expect(screen.queryByRole('note', { name: /on another floor/ })).toBeNull());
       await clickOn(130, 230);
       expect(useApp.getState().replay.selected).toBe(3);
     });
   });
 
-  it('tells the room when a kill is over, but not after a wipe or at the end of a range', async () => {
+  it('tells the room when a pull is over and whether it was a kill, but not at the end of a range', async () => {
     const room = aRoom();
     openRoom.mockResolvedValue(room);
     const pull = (outcome: Outcome) => useApp.setState({ view: { kind: 'fight', fightIndex: 0 }, log: { fights: [{ index: 0, outcome }] } } as never);
@@ -142,24 +142,25 @@ describe('the 3D replay', () => {
       room.render.mockClear();
       act(() => useApp.getState().setReplayTime(time));
       await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
-      return room.render.mock.lastCall![0].fallenForMs;
+      const { endedForMs, isKill } = room.render.mock.lastCall![0];
+      return [endedForMs, isKill];
     };
     act(() => pull('kill'));
     render(<ReplayTab />);
     await userEvent.click(button('3D'));
     await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
 
-    expect(await shownFall(inRoom.durationMs)).toBe(Infinity);
-    expect(await shownFall(inRoom.durationMs - 5000)).toBeNull();
+    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, true]);
+    expect(await shownFall(inRoom.durationMs - 5000)).toEqual([null, true]);
 
     const range = { startMs: 0, endMs: inRoom.durationMs - 1000 };
     act(() => useApp.setState({ range }));
-    expect(await shownFall(inRoom.durationMs)).toBeNull();
+    expect(await shownFall(inRoom.durationMs)).toEqual([null, true]);
     expect(useApp.getState().replay.time).toBe(range.endMs);
     act(() => useApp.setState({ range: null }));
 
     act(() => pull('wipe'));
-    expect(await shownFall(inRoom.durationMs)).toBeNull();
+    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, false]);
   });
 
   it('goes back to the map when the graphics driver takes the room away', async () => {

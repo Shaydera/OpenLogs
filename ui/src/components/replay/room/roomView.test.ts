@@ -19,6 +19,9 @@ function camera(floor: FloorMap = flat, bodyOf = (_: number): Body | null => nul
   return opened;
 }
 
+const alive = (x: number, y: number) => ({ x, y, facing: 0, dead: false });
+const pointOf = ({ x, y }: { x: number; y: number }) => ({ x: expect.closeTo(x, 6), y: expect.closeTo(y, 6) });
+
 /** The corners of the path a circle adds to the canvas. */
 function corners(circle: { trace(ctx: CanvasRenderingContext2D): void }): [number, number][] {
   const points: [number, number][] = [];
@@ -60,7 +63,7 @@ describe('roomCamera', () => {
   });
 
   it('floats the icons above where the units stand', () => {
-    const { stage, at } = { stage: indexStage(replayFixture, null).units[0], at: { x: 100, y: 200 } };
+    const { stage, at } = { stage: indexStage(replayFixture, null).units[0], at: alive(100, 200) };
     const spot = camera().view(0).unit(stage, at);
 
     expect(Math.abs((spot?.foot?.x ?? NaN) - (spot?.x ?? NaN))).toBeLessThan(5);
@@ -69,21 +72,21 @@ describe('roomCamera', () => {
 
   it('a tall boss keeps its name near the floor, a small one above its head', () => {
     const stage = bossStage;
-    const spotOf = (heightYd: number) => camera(flat, () => ({ heightYd, halfWidthYd: 3, ringYd: 3 })).view(0).unit(stage, { x: 100, y: 200 })!;
+    const spotOf = (heightYd: number) => camera(flat, () => ({ heightYd, halfWidthYd: 3, ringYd: 3, lying: null })).view(0).unit(stage, alive(100, 200))!;
 
     expect(spotOf(40).y).toBe(spotOf(15).y);
-    expect(spotOf(40).body!.head.y).toBeLessThan(spotOf(15).body!.head.y);
+    expect(spotOf(40).body!.to.y).toBeLessThan(spotOf(15).body!.to.y);
     expect(spotOf(6).y).toBeGreaterThan(spotOf(15).y);
-    expect(spotOf(6).body!.head.y).toBe(spotOf(6).y);
+    expect(spotOf(6).body!.to.y).toBe(spotOf(6).y);
   });
 
   it('the name of a tall boss slides down its body when the viewer comes close', () => {
     const stage = bossStage;
-    const near = camera(flat, () => ({ heightYd: 40, halfWidthYd: 3, ringYd: 3 }));
+    const near = camera(flat, () => ({ heightYd: 40, halfWidthYd: 3, ringYd: 3, lying: null }));
     near.centre(stage, { x: 100, y: 200 }, 0);
-    let previous = near.view(0).unit(stage, { x: 100, y: 200 })!.y;
+    let previous = near.view(0).unit(stage, alive(100, 200))!.y;
     while (near.zoom(1.1, { x: W / 2, y: H / 2 })) {
-      const spot = near.view(0).unit(stage, { x: 100, y: 200 });
+      const spot = near.view(0).unit(stage, alive(100, 200));
 
       expect(spot?.y).toBeGreaterThan(40);
       expect(spot?.y).toBeLessThan(spot!.foot!.y);
@@ -94,11 +97,20 @@ describe('roomCamera', () => {
 
   it('the name of a player stays above the head, wherever that is on the stage', () => {
     const [stage] = indexStage(replayFixture, null).units;
-    const near = camera(flat, () => ({ heightYd: 2, halfWidthYd: 0.5, ringYd: 1 }));
-    while (near.view(0).unit(stage, { x: 130, y: 200 })!.y >= 40) near.zoom(1.1, { x: W / 2, y: H });
-    const heads = Array.from({ length: 121 }, (_, i) => near.view(0).unit(stage, { x: 100 + i / 4, y: 200 })!);
+    const near = camera(flat, () => ({ heightYd: 2, halfWidthYd: 0.5, ringYd: 1, lying: null }));
+    while (near.view(0).unit(stage, alive(130, 200))!.y >= 40) near.zoom(1.1, { x: W / 2, y: H });
+    const heads = Array.from({ length: 121 }, (_, i) => near.view(0).unit(stage, alive(100 + i / 4, 200))!);
 
-    for (const { y, body } of heads) expect(y).toBe(body!.head.y);
+    for (const { y, body } of heads) expect(y).toBe(body!.to.y);
+  });
+
+  it('a dead unit covers the floor it lies on', () => {
+    const lying = { from: [-3, 0], to: [1, 0], halfWidthYd: 0.5 } as const;
+    const view = camera(flat, () => ({ heightYd: 2, halfWidthYd: 0.5, ringYd: 1, lying })).view(0);
+    const { from, to } = view.unit(bossStage, { ...alive(100, 200), facing: Math.PI / 2, dead: true })!.body!;
+
+    expect(from).toMatchObject(pointOf(view.spot(100, 197)!));
+    expect(to).toMatchObject(pointOf(view.spot(100, 201)!));
   });
 
   it('a spot behind the viewer is nowhere', () => {

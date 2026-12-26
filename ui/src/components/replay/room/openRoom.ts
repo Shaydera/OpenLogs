@@ -30,8 +30,9 @@ export interface RoomFrame {
   t: number;
   /** Those with a model are drawn as it. */
   units: ShownUnit[];
-  /** How long ago the shown kill ended, else `null`. */
-  fallenForMs: number | null;
+  /** How long ago the pull ended, `null` before that. */
+  endedForMs: number | null;
+  isKill: boolean;
 }
 
 export interface OpenRoom {
@@ -92,15 +93,15 @@ export async function openRoom({ room, masks, models, players, index, onChange, 
     get loading() {
       return scene.loading;
     },
-    render({ w, h, ratio, t, units, fallenForMs: sinceKillMs }) {
-      const fallenForMs = sinceKillMs && Math.min(sinceKillMs, figures.longestFallMs);
+    render({ w, h, ratio, t, units, endedForMs: sinceEndMs, isKill }) {
+      const endedForMs = sinceEndMs && Math.min(sinceEndMs, figures.longestFallMs);
       const shown = units.filter(({ stage }) => figures.bodyOf(stage.unit.actor));
       // Only figures ever move in the room, so without one of them only another view needs drawing.
-      const moment = shown.length > 0 && [t, `${fallenForMs}`, shown.map(({ stage }) => stage.unit.actor)];
+      const moment = shown.length > 0 && [t, `${endedForMs}`, isKill, shown.map(({ stage }) => stage.unit.actor)];
       const wanted = JSON.stringify([camera.orbit, w, h, ratio, moment]);
       if (wanted === drawn) return;
       drawn = wanted;
-      const bodies = figures.shown(shown, t, fallenForMs, (unit) => camera.placeOf(unit, t));
+      const bodies = figures.shown(shown, { t, endedForMs, isKill }, (unit) => camera.placeOf(unit, t));
       scene.render(camera.orbit, bodies, w, h, ratio);
     },
     bodyOf: figures.bodyOf,

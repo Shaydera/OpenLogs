@@ -15,7 +15,7 @@ vi.mock('./roomFile', async (importOriginal) => ({ ...(await importOriginal<type
 vi.mock('./figureFile', () => ({ readFigure: () => figureFixture }));
 
 const index = indexStage(replayFixture, null);
-const frameAt = (t: number, fallenForMs: number | null = null): RoomFrame => ({
+const frameAt = (t: number, endedForMs: number | null = null): RoomFrame => ({
   w: 800,
   h: 600,
   ratio: 1,
@@ -24,7 +24,8 @@ const frameAt = (t: number, fallenForMs: number | null = null): RoomFrame => ({
     const at = placeUnit(stage, t);
     return at ? [{ stage, at }] : [];
   }),
-  fallenForMs,
+  endedForMs,
+  isKill: true,
 });
 const shownFigures = () => scene.render.mock.lastCall![1];
 
@@ -134,10 +135,12 @@ describe('the bosses of a room', () => {
     await vi.waitFor(() => expect(falling.bodyOf(BOSS)).not.toBeNull());
     falling.render({ ...frameAt(1000, Infinity), units: [{ stage: dying, at }] });
     expect(shownFigures()[0].dead).toBe(true);
+    falling.render({ ...frameAt(1000, Infinity), isKill: false, units: [{ stage: dying, at }] });
+    expect(shownFigures()[0].dead).toBe(false);
     expect(falling.longestFallMs).toBe(3000);
 
     scene.render.mockClear();
-    for (const fallenForMs of [2000, 5000, 9000]) falling.render({ ...frameAt(1000, fallenForMs), units: [{ stage: dying, at }] });
+    for (const endedForMs of [2000, 5000, 9000]) falling.render({ ...frameAt(1000, endedForMs), units: [{ stage: dying, at }] });
     expect(scene.render).toHaveBeenCalledTimes(2);
 
     const died = { actor: BOSS, t: 900, until: null } as ReplayDeath;
@@ -211,6 +214,19 @@ describe('the players of a room', () => {
       [false, 0],
       [true, -0.5],
     ]);
+  });
+
+  it('finish their fall after the end of a wipe', async () => {
+    const shown = paladins([{ actor: PLAYER, t: 900, until: null }]);
+    const room = await open({ players, index: shown });
+    await vi.waitFor(() => expect(room.bodyOf(PLAYER)).not.toBeNull());
+    const feetAfter = (endedForMs: number) => {
+      room.render({ ...framed(shown, 1000), endedForMs, isKill: false });
+      return heightOfFeet(shownFigures()[0].bones);
+    };
+
+    expect(feetAfter(0)).toBeCloseTo(-0.2);
+    expect(feetAfter(Infinity)).toBeCloseTo(-0.5);
   });
 
   it('keep their icons when no figure is listed for their class', async () => {

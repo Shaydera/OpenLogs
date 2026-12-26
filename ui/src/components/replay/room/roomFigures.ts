@@ -2,35 +2,37 @@ import type { RaidModel } from '../../../api/types';
 import { NPC_GONE_MS } from '../playback';
 import type { ShownUnit, StageUnit } from '../stageDraw';
 import { type FigureModel, readFigure } from './figureFile';
-import { bonePlaces, sizeOf } from './figurePose';
+import { type Lying, bonePlaces, lyingIn, sizeOf } from './figurePose';
 import { type Pose, fallsAtTheEnd, motionOf } from './motion';
+import type { RoomFrame } from './openRoom';
 import type { RoomPoint } from './orbit';
 import { loadPacked } from './roomFile';
 import type { ShownFigure } from './roomScene';
-import type { Body } from './roomView';
+import { type Body, FOOT_RING_YD } from './roomView';
 
 /** Smaller bosses would get lost among the players' icons. */
 const MIN_HEIGHT_YD = 5;
 /** Spread wings make a unit no easier to aim at. */
 const MAX_WIDTH_SHARE = 1 / 3;
-const PLAYER_RING_YD = 1;
 
 interface Figure {
   model: FigureModel;
   scale: number;
   body: Body;
   poseAt(t: number, fallenForMs: number | null): Pose;
-  /** Whether it lies dead once a kill has ended. */
+  /** Whether nobody brought it back before the pull ended. */
+  staysDead: boolean;
+  /** Whether it dies with the end of a kill. */
   diesInKill: boolean;
   fallMs: number;
   goneAfterMs: number;
 }
 
-type SizedModel = { model: FigureModel } & ReturnType<typeof sizeOf>;
+type SizedModel = { model: FigureModel; lying: Lying | null } & ReturnType<typeof sizeOf>;
 
 function readSized(bytes: ArrayBuffer): SizedModel {
   const model = readFigure(bytes);
-  return { model, ...sizeOf(model) };
+  return { model, lying: lyingIn(model), ...sizeOf(model) };
 }
 
 export interface RoomFigures {
@@ -39,7 +41,7 @@ export interface RoomFigures {
   readonly longestFallMs: number;
   /** From when `stage` is not shown any more. */
   goneAfterMs(stage: StageUnit): number;
-  shown(units: ShownUnit[], t: number, fallenForMs: number | null, placeOf: (unit: ShownUnit) => RoomPoint): ShownFigure[];
+  shown(units: ShownUnit[], moment: Pick<RoomFrame, 't' | 'endedForMs' | 'isKill'>, placeOf: (unit: ShownUnit) => RoomPoint): ShownFigure[];
 }
 
 interface RoomFiguresOptions {
@@ -81,23 +83,23 @@ export function roomFigures({ units, models, players, signal, addModel, onLoaded
   return {
     bodyOf: (actor) => figures.get(actor)?.body ?? null,
     get longestFallMs() {
-      return Math.max(0, ...[...figures.values()].map(({ diesInKill, fallMs }) => (diesInKill ? fallMs : 0)));
+      return Math.max(0, ...[...figures.values()].map(({ staysDead, diesInKill, fallMs }) => (staysDead || diesInKill ? fallMs : 0)));
     },
     goneAfterMs: (stage) => figures.get(stage.unit.actor)?.goneAfterMs ?? stage.goneAfterMs,
-    shown: (shownUnits, t, fallenForMs, placeOf) =>
+    shown: (shownUnits, { t, endedForMs, isKill }, placeOf) =>
       shownUnits.flatMap((unit) => {
         const { actor } = unit.stage.unit;
         const figure = figures.get(actor);
         if (!figure) return [];
-        const { model, scale, poseAt, diesInKill } = figure;
-        const falling = diesInKill ? fallenForMs : null;
+        const { model, scale, poseAt, staysDead, diesInKill } = figure;
+        const falling = staysDead || (isKill && diesInKill) ? endedForMs : null;
         const bones = bonePlaces(model, poseAt(t, falling), t, { at: placeOf(unit), facing: unit.at.facing, scale });
         return [{ actor, bones, dead: unit.at.dead || falling !== null }];
       }),
   };
 }
 
-function figureOf(stage: StageUnit, { model, height, halfWidth }: SizedModel, listedScale: number): Figure {
+function figureOf(stage: StageUnit, { model, height, halfWidth, lying }: SizedModel, listedScale: number): Figure {
   const isPlayer = stage.unit.kind === 'player';
   const scale = isPlayer ? listedScale : Math.max(listedScale, MIN_HEIGHT_YD / height);
   const heightYd = height * scale;
@@ -108,10 +110,17 @@ function figureOf(stage: StageUnit, { model, height, halfWidth }: SizedModel, li
   return {
     model,
     scale,
-    body: { heightYd, halfWidthYd, ringYd: isPlayer ? PLAYER_RING_YD : halfWidthYd },
+    body: { heightYd, halfWidthYd, ringYd: isPlayer ? FOOT_RING_YD : halfWidthYd, lying: lying && scaledTo(lying, scale) },
     poseAt: motionOf(stage.track, stage.deaths, model.clips, scale),
-    diesInKill: staysDead || fallsAtTheEnd(stage),
+    staysDead,
+    diesInKill: fallsAtTheEnd(stage),
     fallMs,
     goneAfterMs: staysDead ? Math.max(stage.goneAfterMs, lastDeath.t + fallMs + NPC_GONE_MS) : stage.goneAfterMs,
   };
+}
+
+function scaledTo({ from, to, halfWidth }: Lying, scale: number): Body['lying'] {
+  const [start, end] = [from, to].map(([x, y]): [number, number] => [x * scale, y * scale]);
+  const lengthYd = Math.hypot(end[0] - start[0], end[1] - start[1]);
+  return { from: start, to: end, halfWidthYd: Math.min(halfWidth * scale, lengthYd * MAX_WIDTH_SHARE) };
 }

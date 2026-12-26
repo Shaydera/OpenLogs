@@ -51,9 +51,33 @@ export function bonePlaces(model: FigureModel, { now, before, share }: Pose, loo
 
 /** How tall the standing model is, and how far it reaches to its narrower sides; yards at scale 1. */
 export function sizeOf(model: FigureModel): { height: number; halfWidth: number } {
-  const standing: Pose = { now: { movement: 'stand', atMs: 0 }, before: null, share: 1 };
-  const rows = bonePlaces(model, standing, 0, { at: [0, 0, 0], facing: 0, scale: 1 });
-  const reach = [0, 0, 0];
+  const [x, y, z] = reachOf(model, { movement: 'stand', atMs: 0 });
+  return { height: Math.max(0, z.max), halfWidth: Math.min(Math.max(-x.min, x.max), Math.max(-y.min, y.max)) };
+}
+
+/** The line along the middle of a fallen model and how far it reaches to both sides of it; x where it looked, y to its left, yards at scale 1. */
+export interface Lying {
+  from: [x: number, y: number];
+  to: [x: number, y: number];
+  halfWidth: number;
+}
+
+/** `null` for a model that cannot fall. */
+export function lyingIn(model: FigureModel): Lying | null {
+  const fall = model.clips.find(({ movement }) => movement === 'death');
+  if (!fall) return null;
+  const [x, y] = reachOf(model, { movement: 'death', atMs: fall.lengthMs });
+  const [length, width] = [x.max - x.min, y.max - y.min];
+  const middle = { x: (x.min + x.max) / 2, y: (y.min + y.max) / 2 };
+  return length >= width
+    ? { from: [x.min, middle.y], to: [x.max, middle.y], halfWidth: width / 2 }
+    : { from: [middle.x, y.min], to: [middle.x, y.max], halfWidth: length / 2 };
+}
+
+/** From where to where the model reaches along each axis at that point of a movement. */
+function reachOf(model: FigureModel, now: ClipPoint): { min: number; max: number }[] {
+  const rows = bonePlaces(model, { now, before: null, share: 1 }, 0, { at: [0, 0, 0], facing: 0, scale: 1 });
+  const reach = [0, 1, 2].map(() => ({ min: Infinity, max: -Infinity }));
   for (const { mesh, bones, shares } of model.parts) {
     for (let corner = 0; corner < bones.length; corner += 4) {
       const resting = mesh.origin.map((start, axis) => start + (mesh.positions[corner + axis] / 65535) * mesh.size);
@@ -63,11 +87,12 @@ export function sizeOf(model: FigureModel): { height: number; halfWidth: number 
           const row = bones[i] * BONE_NUMBERS + axis * 4;
           value += (shares[i] / 255) * (rows[row] * resting[0] + rows[row + 1] * resting[1] + rows[row + 2] * resting[2] + rows[row + 3]);
         }
-        reach[axis] = Math.max(reach[axis], axis === 2 ? value : Math.abs(value));
+        reach[axis].min = Math.min(reach[axis].min, value);
+        reach[axis].max = Math.max(reach[axis].max, value);
       }
     }
   }
-  return { height: reach[2], halfWidth: Math.min(reach[0], reach[1]) };
+  return reach;
 }
 
 function poseLocals({ skeleton, clips }: FigureModel, { movement, atMs }: ClipPoint, into: Float32Array) {

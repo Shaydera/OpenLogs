@@ -12,7 +12,7 @@ import { type Standing, standing } from './standing';
 const NEAR_YD = 1;
 /** How far the icons float above the floor. */
 const ICON_HEIGHT_YD: Record<ReplayUnit['kind'], number> = { player: 4, boss: 5.1, add: 4.8, pet: 2.4 };
-const FOOT_RING_YD = 1;
+export const FOOT_RING_YD = 1;
 /** The name of a boss taller than this would often be off the screen. */
 const MAX_NAME_HEIGHT_YD = 15;
 /** Above a boss's name point there has to be room for its name and health. */
@@ -30,6 +30,8 @@ export interface Body {
   halfWidthYd: number;
   /** The radius of the ring around its feet. */
   ringYd: number;
+  /** Once it has fallen: the line through its body, x where it looked and y to its left. */
+  lying: { from: readonly [number, number]; to: readonly [number, number]; halfWidthYd: number } | null;
 }
 type BodyOf = (actor: number) => Body | null;
 
@@ -164,14 +166,20 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
       if (foot.depth < NEAR_YD) return null;
       const icon = above(size ? nameHeight(size, stage.unit.kind, above) : ICON_HEIGHT_YD[stage.unit.kind]);
       if (icon.depth < NEAR_YD) return null;
-      const top = size && above(size.heightYd);
       const scale = pxPerYard(foot.depth, h);
+      const [north, west] = [Math.cos(at.facing), Math.sin(at.facing)];
+      const onFloor = ([ahead, left]: readonly [number, number]) => project(inRoom(at.x + ahead * north - left * west, at.y + ahead * west + left * north, z));
+      const outlineOf = ({ lying, heightYd, halfWidthYd }: Body) => {
+        const fallen = at.dead ? lying : null;
+        const [from, to] = fallen ? [onFloor(fallen.from), onFloor(fallen.to)] : [foot, above(heightYd)];
+        return { from: from.depth < NEAR_YD ? foot : from, to: to.depth < NEAR_YD ? icon : to, halfWidth: (fallen?.halfWidthYd ?? halfWidthYd) * scale };
+      };
       return {
         x: icon.x,
         y: icon.y,
         depth: icon.depth,
         foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.ringYd ?? FOOT_RING_YD) },
-        body: size && top && { head: top.depth < NEAR_YD ? icon : top, halfWidth: size.halfWidthYd * scale, ringYd: size.ringYd, pxPerYard: scale },
+        body: size && { ...outlineOf(size), ringYd: size.ringYd, pxPerYard: scale },
       };
     },
     spot(x, y) {

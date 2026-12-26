@@ -220,7 +220,7 @@ describe('a boss with a model', () => {
   const placedAt = (playerAt: { sx: number; sy: number }) =>
     placeUnits(index, 500, filters, VIEW).placed.map((unit) =>
       unit.stage.unit.actor === boss
-        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { head: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10 } }
+        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { from: { x: 300, y: 300 }, to: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10 } }
         : { ...unit, ...playerAt },
     );
   const picked = (at: { x: number; y: number }, playerAt = { sx: 0, sy: 0 }) => hitUnit(placedAt(playerAt), at.x, at.y)?.stage.unit.actor;
@@ -251,7 +251,7 @@ describe('players with a figure', () => {
     sx: x,
     sy: 300 - height,
     foot: { x, y: 300, ring: null },
-    body: { head: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20 },
+    body: { from: { x, y: 300 }, to: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20 },
   });
   const spots = { [left]: { ...standing(290, 40, 8), depth: 9 }, [right]: { ...standing(310, 40, 8), depth: 9 }, [boss]: { ...standing(300, 200, 60), depth: 1 } };
   const placed = placeUnits(index, 500, filters, VIEW).placed.map((unit) => ({ ...unit, ...spots[unit.stage.unit.actor] }));

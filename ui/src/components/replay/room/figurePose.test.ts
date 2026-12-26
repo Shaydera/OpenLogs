@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { figureFixture } from '../../../test/figureFixture';
-import { bonePlaces, sizeOf } from './figurePose';
+import { bonePlaces, lyingIn, sizeOf } from './figurePose';
 import type { ClipPoint, Pose } from './motion';
 
 const only = (movement: ClipPoint['movement'], atMs = 0): Pose => ({ now: { movement, atMs }, before: null, share: 1 });
@@ -46,4 +46,13 @@ describe('the bones of a figure', () => {
 
 it('the size of a figure is that of its standing model', () => {
   expect(sizeOf(figureFixture).height).toBeCloseTo(4, 2);
+});
+
+it('says where a model lies once it has fallen', () => {
+  const onItsBack = new Int16Array([0, -23170, 0, 23170]);
+  const death = { movement: 'death' as const, lengthMs: 1000, yardsPerSecond: 0, tracks: [{ bone: 0, kind: 'turn' as const, times: new Uint16Array([0]), values: onItsBack }] };
+  const { from, to } = lyingIn({ ...figureFixture, clips: [death], loops: [] })!;
+
+  expect([from[0], to[0]].map(Math.round)).toEqual([-4, 0]);
+  expect(lyingIn({ ...figureFixture, clips: [] })).toBeNull();
 });

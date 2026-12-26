@@ -40,7 +40,7 @@ const DYING_SHARE = 0.02;
 
 const STAND_INS: Record<Movement, Movement[]> = { stand: ['stand'], walk: ['walk', 'run', 'stand'], run: ['run', 'walk', 'stand'], death: ['death', 'stand'] };
 
-/** What the unit on `track` does at `t`. `fallenForMs`: how long ago a kill ended, for one that lies dead then, else `null`. */
+/** What the unit on `track` does at `t`. `fallenForMs`: how long ago the pull ended, for one that lies dead then, else `null`. */
 export function motionOf(track: ReplayTrack, deaths: ReplayDeath[], clips: ClipLength[], scale: number): (t: number, fallenForMs: number | null) => Pose {
   const { gaits: logged, walkedAt } = gaitsOf(track);
   const clipFor = (wanted: Movement) => STAND_INS[wanted].flatMap((movement) => clips.find((known) => known.movement === movement) ?? [])[0];

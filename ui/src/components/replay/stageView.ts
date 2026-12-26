@@ -10,8 +10,8 @@ export interface StageSpot {
   depth: number;
   /** Where a unit whose icon floats above it stands; `null` on the flat map. */
   foot: { x: number; y: number; ring: StageCircle | null } | null;
-  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line from its foot to its head, with a ring of `ringYd` around its feet. */
-  body: { head: { x: number; y: number }; halfWidth: number; ringYd: number; pxPerYard: number } | null;
+  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line through its body, with a ring of `ringYd` around its feet. */
+  body: { from: { x: number; y: number }; to: { x: number; y: number }; halfWidth: number; ringYd: number; pxPerYard: number } | null;
 }
 
 export type ScreenBox = { left: number; right: number; top: number; bottom: number };
@@ -42,7 +42,7 @@ export function circleThrough(outline: ScreenPoint[]): StageCircle {
 export interface StageView {
   w: number;
   h: number;
-  unit(stage: StageUnit, at: { x: number; y: number }): StageSpot | null;
+  unit(stage: StageUnit, at: { x: number; y: number; facing: number; dead: boolean }): StageSpot | null;
   spot(x: number, y: number): StageSpot | null;
   /** `around` is the unit the circle goes along with, if any. */
   circle(x: number, y: number, radiusYd: number, around?: StageUnit): StageCircle | null;
