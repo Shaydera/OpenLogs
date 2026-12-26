@@ -3,7 +3,7 @@ import { NPC_GONE_MS } from '../playback';
 import type { ShownUnit, StageUnit } from '../stageDraw';
 import { type FigureModel, readFigure } from './figureFile';
 import { type Lying, bonePlaces, lyingIn, sizeOf } from './figurePose';
-import { type Pose, fallsAtTheEnd, motionOf } from './motion';
+import { type Motion, fallsAtTheEnd, motionOf } from './motion';
 import type { RoomFrame } from './openRoom';
 import type { RoomPoint } from './orbit';
 import { loadPacked } from './roomFile';
@@ -19,7 +19,7 @@ interface Figure {
   model: FigureModel;
   scale: number;
   body: Body;
-  poseAt(t: number, fallenForMs: number | null): Pose;
+  poseAt: Motion['poseAt'];
   /** Whether nobody brought it back before the pull ended. */
   staysDead: boolean;
   /** Whether it dies with the end of a kill. */
@@ -91,9 +91,9 @@ export function roomFigures({ units, models, players, signal, addModel, onLoaded
         const { actor } = unit.stage.unit;
         const figure = figures.get(actor);
         if (!figure) return [];
-        const { model, scale, poseAt, staysDead, diesInKill } = figure;
+        const { model, scale, body, poseAt, staysDead, diesInKill } = figure;
         const falling = staysDead || (isKill && diesInKill) ? endedForMs : null;
-        const bones = bonePlaces(model, poseAt(t, falling), t, { at: placeOf(unit), facing: unit.at.facing, scale });
+        const bones = bonePlaces(model, poseAt(t, falling), t, { at: placeOf(unit), facing: body.headingAt(t), scale });
         return [{ actor, bones, dead: unit.at.dead || falling !== null }];
       }),
   };
@@ -105,13 +105,14 @@ function figureOf(stage: StageUnit, { model, height, halfWidth, lying }: SizedMo
   const heightYd = height * scale;
   const halfWidthYd = Math.min(halfWidth * scale, heightYd * MAX_WIDTH_SHARE);
   const fallMs = model.clips.find(({ movement }) => movement === 'death')?.lengthMs ?? 0;
+  const { poseAt, headingAt } = motionOf(stage.track, stage.deaths, model.clips, scale);
   const lastDeath = stage.deaths.at(-1);
   const staysDead = lastDeath?.until === null;
   return {
     model,
     scale,
-    body: { heightYd, halfWidthYd, ringYd: isPlayer ? FOOT_RING_YD : halfWidthYd, lying: lying && scaledTo(lying, scale) },
-    poseAt: motionOf(stage.track, stage.deaths, model.clips, scale),
+    body: { heightYd, halfWidthYd, ringYd: isPlayer ? FOOT_RING_YD : halfWidthYd, lying: lying && scaledTo(lying, scale), headingAt },
+    poseAt,
     staysDead,
     diesInKill: fallsAtTheEnd(stage),
     fallMs,

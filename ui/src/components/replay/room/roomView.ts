@@ -18,6 +18,15 @@ const MAX_NAME_HEIGHT_YD = 15;
 /** Above a boss's name point there has to be room for its name and health. */
 const NAME_ROOM_PX = 45;
 const NAME_HEIGHT_STEPS = 16;
+/** The corners of a figure's facing arrow in arrow lengths, tip first: how far in front of its ring and to its left. */
+const ARROW: [ahead: number, left: number][] = [
+  [1.3, 0],
+  [0.3, 0.6],
+  [0.3, -0.6],
+];
+/** An arrow is this long, but not too small to see from afar. */
+const ARROW_YD = 0.4;
+const ARROW_PX = 7;
 const CIRCLE_CORNERS = 48;
 /** A circle follows the floor up and down by this much; further away is a wall or a hole. */
 const CIRCLE_FOLLOWS_YD = 4;
@@ -32,6 +41,8 @@ export interface Body {
   ringYd: number;
   /** Once it has fallen: the line through its body, x where it looked and y to its left. */
   lying: { from: readonly [number, number]; to: readonly [number, number]; halfWidthYd: number } | null;
+  /** Which way it is turned, like a logged facing. */
+  headingAt(t: number): number;
 }
 type BodyOf = (actor: number) => Body | null;
 
@@ -167,11 +178,18 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
       const icon = above(size ? nameHeight(size, stage.unit.kind, above) : ICON_HEIGHT_YD[stage.unit.kind]);
       if (icon.depth < NEAR_YD) return null;
       const scale = pxPerYard(foot.depth, h);
-      const [north, west] = [Math.cos(at.facing), Math.sin(at.facing)];
-      const onFloor = ([ahead, left]: readonly [number, number]) => project(inRoom(at.x + ahead * north - left * west, at.y + ahead * west + left * north, z));
-      const outlineOf = ({ lying, heightYd, halfWidthYd }: Body) => {
+      const onFloor = (angle: number, [ahead, left]: readonly [number, number]) => {
+        const [north, west] = [Math.cos(angle), Math.sin(angle)];
+        return project(inRoom(at.x + ahead * north - left * west, at.y + ahead * west + left * north, z));
+      };
+      const arrowOf = ({ ringYd }: Body): ScreenPoint[] | null => {
+        const length = Math.max(ARROW_YD, ARROW_PX / scale);
+        const corners = ARROW.map(([ahead, left]) => onFloor(at.facing, [ringYd + ahead * length, left * length]));
+        return corners.some(({ depth }) => depth < NEAR_YD) ? null : corners.map(({ x, y }) => [x, y]);
+      };
+      const outlineOf = ({ lying, heightYd, halfWidthYd, headingAt }: Body) => {
         const fallen = at.dead ? lying : null;
-        const [from, to] = fallen ? [onFloor(fallen.from), onFloor(fallen.to)] : [foot, above(heightYd)];
+        const [from, to] = fallen ? [fallen.from, fallen.to].map((end) => onFloor(headingAt(now), end)) : [foot, above(heightYd)];
         return { from: from.depth < NEAR_YD ? foot : from, to: to.depth < NEAR_YD ? icon : to, halfWidth: (fallen?.halfWidthYd ?? halfWidthYd) * scale };
       };
       return {
@@ -179,7 +197,7 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
         y: icon.y,
         depth: icon.depth,
         foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.ringYd ?? FOOT_RING_YD) },
-        body: size && { ...outlineOf(size), ringYd: size.ringYd, pxPerYard: scale },
+        body: size && { ...outlineOf(size), ringYd: size.ringYd, pxPerYard: scale, arrow: arrowOf(size) },
       };
     },
     spot(x, y) {

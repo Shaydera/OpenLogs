@@ -7,7 +7,7 @@ import { type FlatGround, drawFlatGround, mapArtOnScreen } from './flatGround';
 import { nameplates } from './room/nameplates';
 import type { StageColors } from './stageColors';
 import { type DrawnPlates, HUD_CAPTION_ROW_PX, type PlacedUnit, type StageFrame, type StageIndex, drawStage, effectLabelAt, effectsOnStage, hitUnit, indexStage, placeUnits } from './stageDraw';
-import { flatView } from './stageView';
+import { type ScreenPoint, flatView } from './stageView';
 
 const SHOWN_FLOOR = 2001;
 const OTHER_FLOOR = 2002;
@@ -220,7 +220,7 @@ describe('a boss with a model', () => {
   const placedAt = (playerAt: { sx: number; sy: number }) =>
     placeUnits(index, 500, filters, VIEW).placed.map((unit) =>
       unit.stage.unit.actor === boss
-        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { from: { x: 300, y: 300 }, to: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10 } }
+        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { from: { x: 300, y: 300 }, to: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10, arrow: null } }
         : { ...unit, ...playerAt },
     );
   const picked = (at: { x: number; y: number }, playerAt = { sx: 0, sy: 0 }) => hitUnit(placedAt(playerAt), at.x, at.y)?.stage.unit.actor;
@@ -251,7 +251,7 @@ describe('players with a figure', () => {
     sx: x,
     sy: 300 - height,
     foot: { x, y: 300, ring: null },
-    body: { from: { x, y: 300 }, to: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20 },
+    body: { from: { x, y: 300 }, to: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20, arrow: [[x, 330], [x - 5, 320], [x + 5, 320]] as ScreenPoint[] },
   });
   const spots = { [left]: { ...standing(290, 40, 8), depth: 9 }, [right]: { ...standing(310, 40, 8), depth: 9 }, [boss]: { ...standing(300, 200, 60), depth: 1 } };
   const placed = placeUnits(index, 500, filters, VIEW).placed.map((unit) => ({ ...unit, ...spots[unit.stage.unit.actor] }));
@@ -270,6 +270,16 @@ describe('players with a figure', () => {
 
     expect(circles.slice(6)).toEqual([100, 200, 1.4, 100, 200, 1.8]);
     expect(calls.filter(({ name, args }) => name === 'arc' && args[0] === 290)).toEqual([]);
+  });
+
+  it('have an arrow at their feet while facings are shown and they live', () => {
+    const tips = (facing: boolean, dead: boolean) => {
+      const layers = { ...initialState().replay.layers, facing };
+      const units = placed.filter(({ stage }) => stage.unit.actor === left).map((unit) => ({ ...unit, dead }));
+      return drawn((ctx) => drawStage(ctx, { ...frameOf(index), placed: units, layers })).filter(({ name, args }) => name === 'moveTo' && args[1] === 330).length;
+    };
+
+    expect([tips(true, false), tips(false, false), tips(true, true)]).toEqual([1, 0, 0]);
   });
 
   describe('with nameplates', () => {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayDeath } from '../../../api/types';
 import { figureFixture } from '../../../test/figureFixture';
 import { replayFixture } from '../../../test/replayFixture';
-import { type StageIndex, indexStage, placeUnit } from '../stageDraw';
+import { type StageIndex, indexStage, placeUnit, withUnits } from '../stageDraw';
 import { type RoomFrame, type RoomOptions, openRoom } from './openRoom';
 import type { RoomScene } from './roomScene';
 
@@ -227,6 +227,20 @@ describe('the players of a room', () => {
 
     expect(feetAfter(0)).toBeCloseTo(-0.2);
     expect(feetAfter(Infinity)).toBeCloseTo(-0.5);
+  });
+
+  it('turn to where they run, not to where they look', async () => {
+    const shown = paladins([]);
+    const [runner] = shown.units;
+    const t = Array.from({ length: 41 }, (_, i) => i * 50);
+    const sideways = { ...runner, track: { ...runner.track, t, x: t.map((ms) => 100 + ms * 0.007), y: t.map(() => 200), facing: t.map(() => Math.PI / 2), map: t.map(() => 0) } };
+    const room = await open({ players, index: withUnits(shown, [sideways]) });
+    await vi.waitFor(() => expect(room.bodyOf(PLAYER)).not.toBeNull());
+    room.render({ ...frameAt(1000), units: [{ stage: sideways, at: placeUnit(sideways, 1000)! }] });
+    const [north, , , , west] = shownFigures()[0].bones;
+
+    expect([north, west]).toEqual([expect.closeTo(0.5), expect.closeTo(0)]);
+    expect(room.bodyOf(PLAYER)!.headingAt(1000)).toBeCloseTo(0);
   });
 
   it('keep their icons when no figure is listed for their class', async () => {

@@ -9,7 +9,7 @@ import type { EffectState } from './effects';
 import { type StageMap, stageMap } from './mapArt';
 import { type Placement, UNKNOWN_MAP, deathAt, floorAt, goneAfterMs, groupBy, healthAt, placementAt } from './playback';
 import { type StageColors, stageFont } from './stageColors';
-import type { ScreenBox, StageSpot, StageView } from './stageView';
+import { type ScreenBox, type ScreenPoint, type StageSpot, type StageView, tracePolygon } from './stageView';
 import { type MarkerLook, RAID_TARGET_MARKERS, WORLD_MARKERS, traceSymbol } from './worldMarkers';
 
 export const STAGE_PAD_PX = 40;
@@ -440,6 +440,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
     ctx.stroke();
   }
   if (!unit.body) drawIcon(ctx, frame, unit, fill);
+  else if (unit.body.arrow && showsFacing(frame, unit)) fillArrow(ctx, unit.body.arrow, colors);
   const raidMarker = activeRaidMarker(stage, frame.t);
   if (raidMarker) {
     const mx = unit.body ? sx : sx + half * 0.8;
@@ -454,7 +455,7 @@ function drawUnit(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
 }
 
 function drawIcon(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit, fill: string) {
-  const { view, colors, layers, selected, highlight } = frame;
+  const { view, colors, selected, highlight } = frame;
   const { stage, sx, sy } = unit;
   const { kind } = stage.unit;
   const half = UNIT_PX[kind] / 2;
@@ -503,18 +504,26 @@ function drawIcon(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: Placed
   ctx.lineWidth = round ? 2 : 1;
   ctx.stroke();
 
-  if (layers.facing && !unit.dead) {
+  if (showsFacing(frame, unit)) {
     const [dx, dy] = view.facing(stage, unit);
     const base = half + 2;
     const tip = half + 7;
-    ctx.beginPath();
-    ctx.moveTo(sx + dx * tip, sy + dy * tip);
-    ctx.lineTo(sx + dx * base - dy * 3.5, sy + dy * base + dx * 3.5);
-    ctx.lineTo(sx + dx * base + dy * 3.5, sy + dy * base - dx * 3.5);
-    ctx.closePath();
-    ctx.fillStyle = colors.text;
-    ctx.fill();
+    const arrow: ScreenPoint[] = [
+      [sx + dx * tip, sy + dy * tip],
+      [sx + dx * base - dy * 3.5, sy + dy * base + dx * 3.5],
+      [sx + dx * base + dy * 3.5, sy + dy * base - dx * 3.5],
+    ];
+    fillArrow(ctx, arrow, colors);
   }
+}
+
+const showsFacing = ({ layers }: StageFrame, unit: PlacedUnit) => layers.facing && !unit.dead;
+
+function fillArrow(ctx: CanvasRenderingContext2D, corners: ScreenPoint[], colors: StageColors) {
+  ctx.beginPath();
+  tracePolygon(ctx, corners);
+  ctx.fillStyle = colors.text;
+  ctx.fill();
 }
 
 function drawName(ctx: CanvasRenderingContext2D, frame: StageFrame, unit: PlacedUnit) {
