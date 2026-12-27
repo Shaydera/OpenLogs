@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ReplayAura, ReplayCast, ReplayTrack } from '../../api/types';
 import type { HudIndex } from './hudIndex';
-import { aurasAt, castAt, healthAt, placementAt, powerAt, stacksAt, targetAt } from './playback';
+import { aurasAt, castAt, healthAt, placementAt, plateCastAt, powerAt, stacksAt, targetAt } from './playback';
 
 const track = (t: number[], x: number[], y: number[] = x.map(() => 0)): ReplayTrack => ({ actor: 1, t, x, y, facing: x.map(() => 0), map: x.map(() => 2001) });
 
@@ -61,9 +61,34 @@ describe('placement', () => {
 describe('casts, auras and health', () => {
   it('cast progress at t', () => {
     const casts = [cast(1000, 3000)];
-    expect(castAt(casts, 1, 2000)).toEqual({ cast: casts[0], progress: 0.5 });
-    expect(castAt(casts, 1, 3500)).toBeNull();
-    expect(castAt(casts, 2, 2000)).toBeNull();
+    expect(castAt(casts, 2000)).toEqual({ cast: casts[0], progress: 0.5 });
+    expect(castAt(casts, 3500)).toBeNull();
+  });
+
+  it('of several running casts the last begun counts, and Auto Shot only without another', () => {
+    const cutShort = cast(1000, 5000);
+    const next = cast(2000, 3000);
+    const autoShot = { ...cast(2500, 6000), spellId: 75 };
+    const shown = (t: number) => castAt([cutShort, next, autoShot], t)?.cast;
+    expect([1500, 2700, 5500].map(shown)).toEqual([cutShort, next, autoShot]);
+  });
+
+  describe('on a nameplate', () => {
+    const at = (casts: ReplayCast[]) => (t: number) => plateCastAt(casts, t)?.state ?? null;
+
+    it('an instant cast shows for a second, but not over a running one', () => {
+      const casts = [cast(1000, 1000), cast(1400, 1600), cast(1500, 1500)];
+      expect([999, 1000, 1399, 1550, 1700, 2499, 2500].map(at(casts))).toEqual([null, 'instant', 'instant', 'running', 'instant', 'instant', null]);
+    });
+
+    it('an interrupted cast stays for a second, also over an instant one', () => {
+      const casts: ReplayCast[] = [{ ...cast(1000, 2000), outcome: 'interrupted' }, cast(2300, 2300)];
+      expect([3000, 2999, 2500, 1500].map(at(casts))).toEqual(['instant', 'interrupted', 'interrupted', 'running']);
+    });
+
+    it('Auto Shot never shows', () => {
+      expect(plateCastAt([{ ...cast(1000, 3000), spellId: 75 }], 2000)).toBeNull();
+    });
   });
 
   it('stacks follow the logged changes', () => {

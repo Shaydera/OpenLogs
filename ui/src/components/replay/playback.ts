@@ -6,6 +6,10 @@ export const STALE_MS = 2000;
 export const UNKNOWN_MAP = 0;
 /** An enemy or pet with neither position nor health logged for longer than this has left: despawned, or a corpse the pull moved on from. */
 export const NPC_GONE_MS = 5_000;
+/** How long an instant or an interrupted cast stays on a nameplate. */
+const CAST_SHOWN_MS = 1_000;
+/** Runs by itself beside what the hunter casts. */
+const AUTO_SHOT = 75;
 /** A jump to a death starts this long before it, so the replay shows the run-up. */
 const DEATH_LEAD_MS = 5_000;
 
@@ -104,14 +108,35 @@ export function goneAfterMs(kind: ReplayUnit['kind'], track: ReplayTrack | undef
   return Math.max(track?.t.at(-1) ?? -Infinity, health?.t.at(-1) ?? -Infinity) + NPC_GONE_MS;
 }
 
-/** The cast `caster` has running at `t`, with its progress 0..1 (an instant cast is at 1). */
-export function castAt(casts: ReplayCast[], caster: number, t: number): { cast: ReplayCast; progress: number } | null {
-  for (const cast of casts) {
-    if (cast.caster !== caster || t < cast.startMs || t > cast.endMs) continue;
-    const span = cast.endMs - cast.startMs;
-    return { cast, progress: span > 0 ? (t - cast.startMs) / span : 1 };
-  }
-  return null;
+function lastBegun(casts: ReplayCast[], matches: (cast: ReplayCast) => boolean): ReplayCast | null {
+  return casts.reduce<ReplayCast | null>((last, cast) => (matches(cast) && (!last || cast.startMs >= last.startMs) ? cast : last), null);
+}
+
+const isAutoShot = ({ spellId }: ReplayCast) => spellId === AUTO_SHOT;
+
+/** The cast with a cast time that a unit has running at `t`, the one begun last; Auto Shot only without another. */
+export function castAt(casts: ReplayCast[], t: number): { cast: ReplayCast; progress: number } | null {
+  const running = casts.filter(({ startMs, endMs }) => endMs > startMs && startMs <= t && t <= endMs);
+  const cast = lastBegun(running, (other) => !isAutoShot(other)) ?? lastBegun(running, isAutoShot);
+  return cast && { cast, progress: (t - cast.startMs) / (cast.endMs - cast.startMs) };
+}
+
+export interface PlateCast {
+  cast: ReplayCast;
+  state: 'running' | 'interrupted' | 'instant';
+  /** 0..1 */
+  progress: number;
+}
+
+/** What a unit's nameplate shows at `t`: a running cast, else one interrupted or an instant one within the last second. */
+export function plateCastAt(casts: ReplayCast[], t: number): PlateCast | null {
+  const running = castAt(casts, t);
+  if (running && !isAutoShot(running.cast)) return { ...running, state: 'running' };
+  const justNow = (ms: number) => ms <= t && t < ms + CAST_SHOWN_MS;
+  const interrupted = lastBegun(casts, (cast) => cast.outcome === 'interrupted' && !isAutoShot(cast) && justNow(cast.endMs));
+  if (interrupted) return { cast: interrupted, state: 'interrupted', progress: 1 };
+  const instant = lastBegun(casts, (cast) => cast.endMs === cast.startMs && !isAutoShot(cast) && justNow(cast.startMs));
+  return instant && { cast: instant, state: 'instant', progress: 1 };
 }
 
 /** The auras on `target` that are up at `t`. */
