@@ -43,6 +43,8 @@ export interface Body {
   lying: { from: readonly [number, number]; to: readonly [number, number]; halfWidthYd: number } | null;
   /** Which way it is turned, like a logged facing. */
   headingAt(t: number): number;
+  /** Whether it falls over once a kill has ended. */
+  fallsAfterKill: boolean;
 }
 type BodyOf = (actor: number) => Body | null;
 
@@ -133,7 +135,7 @@ export function roomCamera(room: RaidRoom, index: StageIndex, floor: FloorMap, b
       return true;
     },
     placeOf: ({ stage, at }, now) => placeIn(room, stand, stage, at, now),
-    view: (now) => roomView(room, floor, stand, bodyOf, current(), w, h, now),
+    view: (now, killIsOver = false) => roomView(room, floor, stand, bodyOf, current(), w, h, now, killIsOver),
   };
 }
 
@@ -147,7 +149,7 @@ function placeIn({ centre }: RaidRoom, stand: Standing, stage: StageUnit, at: { 
   return [at.x - centre[0], at.y - centre[1], heightOf(stand, stage, at, now)];
 }
 
-function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf: BodyOf, orbit: Orbit, w: number, h: number, now: number): StageView {
+function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf: BodyOf, orbit: Orbit, w: number, h: number, now: number, killIsOver: boolean): StageView {
   const project = projector(orbit, w, h);
   const inRoom = (x: number, y: number, z: number): RoomPoint => [x - centre[0], y - centre[1], z];
   const floorAt = (x: number, y: number) => floor.heightAt(x - centre[0], y - centre[1]) ?? stand.level;
@@ -187,8 +189,8 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
         const corners = ARROW.map(([ahead, left]) => onFloor(at.facing, [ringYd + ahead * length, left * length]));
         return corners.some(({ depth }) => depth < NEAR_YD) ? null : corners.map(({ x, y }) => [x, y]);
       };
-      const outlineOf = ({ lying, heightYd, halfWidthYd, headingAt }: Body) => {
-        const fallen = at.dead ? lying : null;
+      const outlineOf = ({ lying, heightYd, halfWidthYd, headingAt, fallsAfterKill }: Body) => {
+        const fallen = at.dead || (killIsOver && fallsAfterKill) ? lying : null;
         const [from, to] = fallen ? [fallen.from, fallen.to].map((end) => onFloor(headingAt(now), end)) : [foot, above(heightYd)];
         return { from: from.depth < NEAR_YD ? foot : from, to: to.depth < NEAR_YD ? icon : to, halfWidth: (fallen?.halfWidthYd ?? halfWidthYd) * scale };
       };

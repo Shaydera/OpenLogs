@@ -22,8 +22,6 @@ interface Figure {
   poseAt: Motion['poseAt'];
   /** Whether nobody brought it back before the pull ended. */
   staysDead: boolean;
-  /** Whether it dies with the end of a kill. */
-  diesInKill: boolean;
   fallMs: number;
   goneAfterMs: number;
 }
@@ -83,7 +81,7 @@ export function roomFigures({ units, models, players, signal, addModel, onLoaded
   return {
     bodyOf: (actor) => figures.get(actor)?.body ?? null,
     get longestFallMs() {
-      return Math.max(0, ...[...figures.values()].map(({ staysDead, diesInKill, fallMs }) => (staysDead || diesInKill ? fallMs : 0)));
+      return Math.max(0, ...[...figures.values()].map(({ staysDead, body, fallMs }) => (staysDead || body.fallsAfterKill ? fallMs : 0)));
     },
     goneAfterMs: (stage) => figures.get(stage.unit.actor)?.goneAfterMs ?? stage.goneAfterMs,
     shown: (shownUnits, { t, endedForMs, isKill }, placeOf) =>
@@ -91,8 +89,8 @@ export function roomFigures({ units, models, players, signal, addModel, onLoaded
         const { actor } = unit.stage.unit;
         const figure = figures.get(actor);
         if (!figure) return [];
-        const { model, scale, body, poseAt, staysDead, diesInKill } = figure;
-        const falling = staysDead || (isKill && diesInKill) ? endedForMs : null;
+        const { model, scale, body, poseAt, staysDead } = figure;
+        const falling = staysDead || (isKill && body.fallsAfterKill) ? endedForMs : null;
         const bones = bonePlaces(model, poseAt(t, falling), t, { at: placeOf(unit), facing: body.headingAt(t), scale });
         return [{ actor, bones, dead: unit.at.dead || falling !== null }];
       }),
@@ -111,10 +109,9 @@ function figureOf(stage: StageUnit, { model, height, halfWidth, lying }: SizedMo
   return {
     model,
     scale,
-    body: { heightYd, halfWidthYd, ringYd: isPlayer ? FOOT_RING_YD : halfWidthYd, lying: lying && scaledTo(lying, scale), headingAt },
+    body: { heightYd, halfWidthYd, ringYd: isPlayer ? FOOT_RING_YD : halfWidthYd, lying: lying && scaledTo(lying, scale), headingAt, fallsAfterKill: fallsAtTheEnd(stage) },
     poseAt,
     staysDead,
-    diesInKill: fallsAtTheEnd(stage),
     fallMs,
     goneAfterMs: staysDead ? Math.max(stage.goneAfterMs, lastDeath.t + fallMs + NPC_GONE_MS) : stage.goneAfterMs,
   };

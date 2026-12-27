@@ -140,6 +140,7 @@ function mountStage(
   let h = 0;
   let dpr = 1;
   let dirty = true;
+  let killIsOver = false;
   let hover: Point | null = null;
   let colors: StageColors | null = null;
   let colorsKey = '';
@@ -172,7 +173,7 @@ function mountStage(
     const followed = follow && selected !== null ? shown().byActor.get(selected) : undefined;
     const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
     if (at) camera().centre(followed, at, now);
-    return camera().view(now);
+    return camera().view(now, killIsOver);
   };
 
   const placedAt = (now: number, view = viewAt(now)) => placeUnits(shown(), now, useApp.getState().replay.filters, view);
@@ -206,6 +207,8 @@ function mountStage(
     if (!ctx || !colors || w <= 0 || h <= 0) return;
     const now = replayNow();
     const { replay } = useApp.getState();
+    const endedForMs = sinceEnd({ now, playing: replay.playing }, performance.now());
+    killIsOver = picks.isKill.current && endedForMs !== null;
     const view = viewAt(now);
     const cam = map.flat;
     const { placed, otherFloor } = placedAt(now, view);
@@ -225,7 +228,6 @@ function mountStage(
     report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable, roomLoading: roomLoading || (openRoom?.loading ?? false) });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const endedForMs = sinceEnd({ now, playing: replay.playing }, performance.now());
     if (openRoom) {
       openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(shown(), now, replay.filters), endedForMs, isKill: picks.isKill.current });
       if (endedForMs !== null && endedForMs < openRoom.longestFallMs) dirty = true;

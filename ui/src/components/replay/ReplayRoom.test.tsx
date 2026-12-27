@@ -136,6 +136,7 @@ describe('the 3D replay', () => {
 
   it('tells the room when a pull is over and whether it was a kill, but not at the end of a range', async () => {
     const room = aRoom();
+    const view = vi.spyOn(room.camera, 'view');
     openRoom.mockResolvedValue(room);
     const pull = (outcome: Outcome) => useApp.setState({ view: { kind: 'fight', fightIndex: 0 }, log: { fights: [{ index: 0, outcome }] } } as never);
     const shownFall = async (time: number) => {
@@ -143,24 +144,24 @@ describe('the 3D replay', () => {
       act(() => useApp.getState().setReplayTime(time));
       await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
       const { endedForMs, isKill } = room.render.mock.lastCall![0];
-      return [endedForMs, isKill];
+      return [endedForMs, isKill, view.mock.lastCall![1]];
     };
     act(() => pull('kill'));
     render(<ReplayTab />);
     await userEvent.click(button('3D'));
     await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
 
-    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, true]);
-    expect(await shownFall(inRoom.durationMs - 5000)).toEqual([null, true]);
+    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, true, true]);
+    expect(await shownFall(inRoom.durationMs - 5000)).toEqual([null, true, false]);
 
     const range = { startMs: 0, endMs: inRoom.durationMs - 1000 };
     act(() => useApp.setState({ range }));
-    expect(await shownFall(inRoom.durationMs)).toEqual([null, true]);
+    expect(await shownFall(inRoom.durationMs)).toEqual([null, true, false]);
     expect(useApp.getState().replay.time).toBe(range.endMs);
     act(() => useApp.setState({ range: null }));
 
     act(() => pull('wipe'));
-    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, false]);
+    expect(await shownFall(inRoom.durationMs)).toEqual([Infinity, false, false]);
   });
 
   it('goes back to the map when the graphics driver takes the room away', async () => {
