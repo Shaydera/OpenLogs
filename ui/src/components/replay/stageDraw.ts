@@ -189,7 +189,7 @@ export function placeUnits(index: StageIndex, t: number, filters: ReplayFilters,
   return { placed, otherFloor };
 }
 
-/** The icon or player nearest to (`sx`, `sy`) within its reach, else the foremost other unit whose body is there, else `null`. */
+/** The icon or player nearest to (`sx`, `sy`) within its reach, else the foremost other unit whose body is there, else `null`. A player whose body is there hides those behind. */
 export function hitUnit(placed: PlacedUnit[], sx: number, sy: number): PlacedUnit | null {
   const isLarge = ({ stage, body }: PlacedUnit) => body !== null && stage.unit.kind !== 'player';
   const under = placed.flatMap((unit) => {
@@ -197,9 +197,11 @@ export function hitUnit(placed: PlacedUnit[], sx: number, sy: number): PlacedUni
     const distance = body ? distanceToLine(sx, sy, body.from, body.to) : Math.hypot(unit.sx - sx, unit.sy - sy);
     return distance <= Math.max(HIT_PX, body?.halfWidth ?? 0) ? [{ unit, distance }] : [];
   });
-  const small = under.filter(({ unit }) => !isLarge(unit)).sort((a, b) => a.distance - b.distance);
-  const large = under.filter(({ unit }) => isLarge(unit)).sort((a, b) => a.unit.depth - b.unit.depth);
-  return (small[0] ?? large[0])?.unit ?? null;
+  const foremost = (units: typeof under) => units.sort((a, b) => a.unit.depth - b.unit.depth)[0];
+  const small = under.filter(({ unit }) => !isLarge(unit));
+  const inFront = foremost(small.filter(({ unit, distance }) => unit.body !== null && distance <= unit.body.halfWidth));
+  const [nearest] = small.filter((other) => !inFront || other === inFront || other.unit.body === null).sort((a, b) => a.distance - b.distance);
+  return (nearest ?? foremost(under))?.unit ?? null;
 }
 
 function distanceToLine(x: number, y: number, from: { x: number; y: number }, to: { x: number; y: number }): number {

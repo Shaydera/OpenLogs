@@ -262,6 +262,13 @@ describe('players with a figure', () => {
     expect(picked(300, 200)).toBe(boss);
   });
 
+  it('cover those behind them', () => {
+    const near = { ...standing(290, 300, 60), depth: 2 };
+    const behind = placed.map((unit) => (unit.stage.unit.actor === left ? { ...unit, ...near } : unit));
+
+    expect([hitUnit(behind, 312, 280), hitUnit(behind, 360, 280)].map((unit) => unit?.stage.unit.actor)).toEqual([left, boss]);
+  });
+
   it('have the rings of effects on the ground around their feet', () => {
     const circles: number[] = [];
     const view = { ...VIEW, circle: (x: number, y: number, radiusYd: number) => (circles.push(x, y, radiusYd), VIEW.circle(x, y, radiusYd)) };
