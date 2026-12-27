@@ -37,15 +37,27 @@ pub enum MeshMix {
     Ground,
 }
 
-/// Where the parts of a mesh start in the data, in bytes; every start is a multiple of 4.
+/// Triangles and where they are. As in [`MeshHeader`], every part starts in the data at a
+/// multiple of 4 bytes.
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MeshHeader {
+pub struct ShapeHeader {
     vertices: usize,
     /// Four `u16`, the last one unused: steps of `size` / 65535 from `origin`.
     position: usize,
     origin: [f32; 3],
     size: f32,
+    /// `u32` if `wide`, else `u16`.
+    indices: usize,
+    count: usize,
+    wide: bool,
+}
+
+/// Where the parts of a mesh start in the data, in bytes.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeshHeader {
+    #[serde(flatten)]
+    shape: ShapeHeader,
     /// Four `i8`, the last one unused.
     normal: usize,
     /// Two `f32` for each texture. The ground's textures share one, which runs from 0 to
@@ -57,10 +69,6 @@ pub struct MeshHeader {
     weights: Option<usize>,
     /// 64 rows of 64 times four `u8`.
     weight_map: Option<usize>,
-    /// `u32` if `wide`, else `u16`.
-    indices: usize,
-    count: usize,
-    wide: bool,
     /// `null` for a layer without a texture, or with one that could not be exported.
     textures: Vec<Option<u32>>,
     mix: MeshMix,
@@ -103,14 +111,6 @@ pub struct Data(Vec<u8>);
 
 impl Data {
     pub fn add(&mut self, mesh: &Mesh, missing: &BTreeSet<u32>) -> MeshHeader {
-        let bounds = Bounds::of(&mesh.places);
-        let size = bounds.longest().max(f32::EPSILON);
-        let steps = |place: &[f32; 3]| -> [u16; 4] {
-            array::from_fn(|axis| match axis {
-                3 => 0,
-                _ => ((place[axis] - bounds.min[axis]) / size * f32::from(u16::MAX)).round() as u16,
-            })
-        };
         let textures: Vec<Option<u32>> = mesh
             .textures
             .iter()
@@ -121,18 +121,8 @@ impl Data {
             let shared = weights.iter().map(|&weights| shares(weights, shown));
             shared.flatten().collect()
         };
-        let wide = mesh.places.len() >= usize::from(u16::MAX);
-        let corners = mesh.triangles.as_flattened();
         MeshHeader {
-            vertices: mesh.places.len(),
-            position: self.put(
-                mesh.places
-                    .iter()
-                    .flat_map(steps)
-                    .flat_map(u16::to_le_bytes),
-            ),
-            origin: bounds.min,
-            size,
+            shape: self.add_shape(&mesh.places, &mesh.triangles),
             normal: self.put(
                 mesh.normals
                     .iter()
@@ -158,17 +148,6 @@ impl Data {
                 .weight_map
                 .as_ref()
                 .map(|weights| self.put(shared_out(weights))),
-            indices: if wide {
-                self.put(corners.iter().flat_map(|corner| corner.to_le_bytes()))
-            } else {
-                self.put(
-                    corners
-                        .iter()
-                        .flat_map(|&corner| (corner as u16).to_le_bytes()),
-                )
-            },
-            count: corners.len(),
-            wide,
             textures,
             mix: mesh.mix,
             look: look_name(mesh.look),
@@ -183,6 +162,36 @@ impl Data {
                 )
             }),
             instance_count: mesh.instances.as_ref().map_or(0, Vec::len),
+        }
+    }
+
+    pub fn add_shape(&mut self, places: &[[f32; 3]], triangles: &[[u32; 3]]) -> ShapeHeader {
+        let bounds = Bounds::of(places);
+        let size = bounds.longest().max(f32::EPSILON);
+        let steps = |place: &[f32; 3]| -> [u16; 4] {
+            array::from_fn(|axis| match axis {
+                3 => 0,
+                _ => ((place[axis] - bounds.min[axis]) / size * f32::from(u16::MAX)).round() as u16,
+            })
+        };
+        let wide = places.len() >= usize::from(u16::MAX);
+        let corners = triangles.as_flattened();
+        ShapeHeader {
+            vertices: places.len(),
+            position: self.put(places.iter().flat_map(steps).flat_map(u16::to_le_bytes)),
+            origin: bounds.min,
+            size,
+            indices: if wide {
+                self.put(corners.iter().flat_map(|corner| corner.to_le_bytes()))
+            } else {
+                self.put(
+                    corners
+                        .iter()
+                        .flat_map(|&corner| (corner as u16).to_le_bytes()),
+                )
+            },
+            count: corners.len(),
+            wide,
         }
     }
 

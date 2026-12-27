@@ -7,8 +7,8 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use openlogs_index::{index_file, load_or_build, map_log};
 
-mod boss_file;
-mod boss_models;
+mod figure_file;
+mod figures;
 mod format;
 mod game_data;
 mod game_files;

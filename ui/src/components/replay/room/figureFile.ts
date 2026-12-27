@@ -11,11 +11,11 @@ export interface BoneTrack {
   values: Int16Array<ArrayBuffer> | Float32Array<ArrayBuffer>;
 }
 
-export interface BossClip extends ClipLength {
+export interface FigureClip extends ClipLength {
   tracks: BoneTrack[];
 }
 
-export interface BossPart {
+export interface FigurePart {
   mesh: RoomMesh;
   /** Four per vertex: indices into the skeleton. */
   bones: Uint8Array<ArrayBuffer>;
@@ -24,11 +24,11 @@ export interface BossPart {
 }
 
 /** Places are in yards of the model: x where it looks, z up. */
-export interface BossModel {
-  parts: BossPart[];
+export interface FigureModel {
+  parts: FigurePart[];
   /** Parents stand before their children. */
   skeleton: { parent: number | null; pivot: RoomPoint }[];
-  clips: BossClip[];
+  clips: FigureClip[];
   /** What goes on beside every clip, again and again. */
   loops: { lengthMs: number; tracks: BoneTrack[] }[];
 }
@@ -40,14 +40,14 @@ interface TrackHeader extends Pick<BoneTrack, 'bone' | 'kind'> {
   values: number;
 }
 
-interface BossHeader extends Pick<BossModel, 'skeleton'> {
+interface FigureHeader extends Pick<FigureModel, 'skeleton'> {
   meshes: (MeshHeader & { bones: number; boneShares: number })[];
   clips: (ClipLength & { tracks: TrackHeader[] })[];
   loops: { lengthMs: number; tracks: TrackHeader[] }[];
 }
 
-export function readBoss(bytes: ArrayBuffer): BossModel {
-  const { header, data } = readPacked<BossHeader>(bytes);
+export function readFigure(bytes: ArrayBuffer): FigureModel {
+  const { header, data } = readPacked<FigureHeader>(bytes);
   const readTrack = ({ bone, kind, keys, times, values }: TrackHeader): BoneTrack => ({
     bone,
     kind,

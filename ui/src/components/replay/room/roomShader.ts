@@ -6,7 +6,7 @@ attribute vec2 uvC;
 attribute vec2 uvD;
 attribute vec4 tint;
 attribute vec4 weights;
-#ifdef BOSS
+#ifdef FIGURE
   attribute vec4 bones;
   attribute vec4 boneShares;
   uniform highp sampler2D boneRows;
@@ -26,7 +26,7 @@ vec3 toScene(vec3 room) {
   return vec3(-room.y, room.z, -room.x);
 }
 
-#ifdef BOSS
+#ifdef FIGURE
   mat4 boneMatrix(float bone) {
     int row = int(bone);
     return transpose(mat4(texelFetch(boneRows, ivec2(0, row), 0), texelFetch(boneRows, ivec2(1, row), 0), texelFetch(boneRows, ivec2(2, row), 0), vec4(0.0, 0.0, 0.0, 1.0)));
@@ -46,7 +46,7 @@ void main() {
     place = instanceMatrix * place;
     facing = mat3(instanceMatrix) * facing;
   #endif
-  #ifdef BOSS
+  #ifdef FIGURE
     mat4 moved = boneMatrix(bones.x) * boneShares.x + boneMatrix(bones.y) * boneShares.y + boneMatrix(bones.z) * boneShares.z + boneMatrix(bones.w) * boneShares.w;
     place = moved * place;
     facing = mat3(moved) * facing;
@@ -59,7 +59,7 @@ void main() {
 
 export const MIX_CODE = { single: 0, overlay: 1, weights: 2, ground: 3 } as const;
 
-/** Whatever would hide the fight dissolves in a pattern of dots, which unlike transparency needs no sorting. Bosses never do. */
+/** Whatever would hide the fight dissolves in a pattern of dots, which unlike transparency needs no sorting. Figures never do. */
 export const ROOM_FRAGMENT_SHADER = `
 uniform int mixing;
 uniform bool cutOut;
@@ -74,7 +74,7 @@ uniform sampler2D maskA;
 uniform sampler2D maskB;
 uniform sampler2D weightMap;
 uniform float ceiling;
-#ifdef BOSS
+#ifdef FIGURE
   uniform bool dead;
 #endif
 uniform vec3 eye;
@@ -112,7 +112,7 @@ float dots() {
 }
 
 void main() {
-  #ifndef BOSS
+  #ifndef FIGURE
     if (dots() < hidden()) discard;
   #endif
 
@@ -138,7 +138,7 @@ void main() {
 
   vec3 baked = pow(vTint.rgb, vec3(1.6)) * 1.8;
   float sun = max(dot(normalize(vNormal), SUN), 0.0);
-  #ifdef BOSS
+  #ifdef FIGURE
     if (dead) color = vec3(dot(color, vec3(0.2126, 0.7152, 0.0722)));
   #endif
   gl_FragColor = vec4(color * (baked + SKYLIGHT + SUNLIGHT * sun), alpha * strength);

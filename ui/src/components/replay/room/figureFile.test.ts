@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { packedFile } from '../../../test/packedFile';
-import { readBoss } from './bossFile';
+import { readFigure } from './figureFile';
 
-it('a boss file gives back its mesh, bones and movements', () => {
+it('a figure file gives back its mesh, bones and movements', () => {
   const data = new Uint8Array(108);
   data.set(new Uint8Array(new Uint16Array([0, 100, 900]).buffer), 0);
   data.set(new Uint8Array(new Int16Array([0, 0, 0, 32767]).buffer), 8);
@@ -20,14 +20,14 @@ it('a boss file gives back its mesh, bones and movements', () => {
     loops: [{ lengthMs: 200, tracks: [{ bone: 0, kind: 'move', keys: 1, times: 0, values: 36 }] }],
   };
 
-  const boss = readBoss(packedFile(header, data));
+  const figure = readFigure(packedFile(header, data));
 
-  expect(boss.parts[0].mesh.textures).toEqual([77]);
-  expect([...boss.parts[0].bones.slice(4, 8)]).toEqual([0, 1, 0, 0]);
-  expect([...boss.parts[0].shares.slice(4, 8)]).toEqual([100, 155, 0, 0]);
-  expect(boss.skeleton[1]).toEqual({ parent: 0, pivot: [0, 0, 2] });
-  expect(boss.clips[0]).toMatchObject({ movement: 'stand', lengthMs: 900 });
-  expect([...boss.clips[0].tracks[0].times]).toEqual([0, 100, 900]);
-  expect([...boss.clips[0].tracks[0].values.slice(0, 4)]).toEqual([0, 0, 0, 32767]);
-  expect(boss.loops[0].tracks[0].values).toHaveLength(3);
+  expect(figure.parts[0].mesh.textures).toEqual([77]);
+  expect([...figure.parts[0].bones.slice(4, 8)]).toEqual([0, 1, 0, 0]);
+  expect([...figure.parts[0].shares.slice(4, 8)]).toEqual([100, 155, 0, 0]);
+  expect(figure.skeleton[1]).toEqual({ parent: 0, pivot: [0, 0, 2] });
+  expect(figure.clips[0]).toMatchObject({ movement: 'stand', lengthMs: 900 });
+  expect([...figure.clips[0].tracks[0].times]).toEqual([0, 100, 900]);
+  expect([...figure.clips[0].tracks[0].values.slice(0, 4)]).toEqual([0, 0, 0, 32767]);
+  expect(figure.loops[0].tracks[0].values).toHaveLength(3);
 });

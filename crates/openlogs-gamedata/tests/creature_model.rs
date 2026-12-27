@@ -2,8 +2,8 @@ mod support;
 
 use std::collections::BTreeMap;
 
-use openlogs_gamedata::{Movement, RaidMapError, creature_model};
-use support::{CUT_OUT, array, model_data, model_file, put, shorts, skin};
+use openlogs_gamedata::{Movement, RaidMapError, creature_model, skeleton_file};
+use support::{CUT_OUT, array, model_data, model_file, put, shorts, skin, split_model};
 
 const STAND: u16 = 0;
 const IN_THIS_FILE: u32 = 0x20;
@@ -11,6 +11,7 @@ const TURN: [f32; 4] = [0.0, 0.0, 0.6, 0.8];
 /// The own body and the first variation.
 const BODY: u32 = 0;
 const VARIATION: u32 = 11;
+const HEAD: u32 = 11;
 
 fn append(data: &mut Vec<u8>, bytes: &[u8]) -> usize {
     let at = data.len();
@@ -25,6 +26,10 @@ fn packed(turn: [f32; 4]) -> Vec<u8> {
 /// The triangle hangs on one bone that turns within a second, either in its
 /// standing movement or, with a clock of `loop_ms`, all the time.
 fn creature(movement: u16, flags: u32, loop_ms: Option<u32>) -> Vec<u8> {
+    model_file(&creature_data(movement, flags, loop_ms))
+}
+
+fn creature_data(movement: u16, flags: u32, loop_ms: Option<u32>) -> Vec<u8> {
     let mut data = model_data(CUT_OUT, 1.0);
     let vertices_at = u32::from_le_bytes(data[64..68].try_into().unwrap()) as usize;
     for vertex in 0..3 {
@@ -75,12 +80,18 @@ fn creature(movement: u16, flags: u32, loop_ms: Option<u32>) -> Vec<u8> {
         .collect();
     let kinds_at = append(&mut data, &kinds);
     put(&mut data, 80, &array(2, kinds_at));
-    model_file(&data)
+
+    let mut head = [0; 40];
+    put(&mut head, 0, &HEAD.to_le_bytes());
+    put(&mut head, 16, &4.0f32.to_le_bytes());
+    let head_at = append(&mut data, &head);
+    put(&mut data, 240, &array(1, head_at));
+    data
 }
 
 #[test]
 fn a_movement_turns_the_bones_its_corners_hang_on() {
-    let model = creature_model(&creature(STAND, IN_THIS_FILE, None)).unwrap();
+    let model = creature_model(&creature(STAND, IN_THIS_FILE, None), None).unwrap();
 
     let clip = &model.clips().unwrap()[0];
     let parts = model
@@ -105,7 +116,7 @@ fn a_movement_turns_the_bones_its_corners_hang_on() {
 
 #[test]
 fn what_moves_all_the_time_has_its_own_clock() {
-    let model = creature_model(&creature(STAND, IN_THIS_FILE, Some(1500))).unwrap();
+    let model = creature_model(&creature(STAND, IN_THIS_FILE, Some(1500)), None).unwrap();
 
     let loops = model.loops().unwrap();
 
@@ -116,7 +127,7 @@ fn what_moves_all_the_time_has_its_own_clock() {
 
 #[test]
 fn only_the_chosen_parts_show() {
-    let model = creature_model(&creature(STAND, IN_THIS_FILE, None)).unwrap();
+    let model = creature_model(&creature(STAND, IN_THIS_FILE, None), None).unwrap();
     let textures = BTreeMap::from([(VARIATION, 77)]);
 
     let parts = model.parts(&skin(1, 1), &textures, |number| number != 0);
@@ -126,10 +137,37 @@ fn only_the_chosen_parts_show() {
 
 #[test]
 fn a_movement_kept_in_another_file_is_an_error() {
-    let model = creature_model(&creature(STAND, 0, None)).unwrap();
+    let model = creature_model(&creature(STAND, 0, None), None).unwrap();
 
     assert!(matches!(
         model.clips(),
         Err(RaidMapError::MovementElsewhere(Movement::Stand))
+    ));
+}
+
+#[test]
+fn bones_in_a_file_of_their_own_move_the_same() {
+    for loop_ms in [None, Some(1500)] {
+        let data = creature_data(STAND, IN_THIS_FILE, loop_ms);
+        let whole = creature_model(&model_file(&data), None).unwrap();
+        let [model, bones] = split_model(&data, 700);
+
+        let split = creature_model(&model, Some(bones)).unwrap();
+
+        assert_eq!(skeleton_file(&model).unwrap(), Some(700));
+        assert_eq!(split.bones(), whole.bones());
+        assert_eq!(split.clips().unwrap(), whole.clips().unwrap());
+        assert_eq!(split.loops().unwrap(), whole.loops().unwrap());
+        assert_eq!(split.attachment(HEAD).unwrap().place, [0.0, 0.0, 4.0]);
+    }
+}
+
+#[test]
+fn a_model_without_its_bones_is_an_error() {
+    let [model, _] = split_model(&creature_data(STAND, IN_THIS_FILE, None), 700);
+
+    assert!(matches!(
+        creature_model(&model, None),
+        Err(RaidMapError::BonesElsewhere)
     ));
 }

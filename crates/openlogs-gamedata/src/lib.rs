@@ -23,6 +23,7 @@ mod items;
 mod liquid;
 mod map_art;
 mod place;
+mod player_models;
 mod prop_model;
 mod raid_maps;
 mod raid_rooms;
@@ -38,13 +39,13 @@ pub use boss_models::{BOSS_MODELS, BossModel};
 pub use boss_portraits::{BossPortraitError, BossPortraitTable};
 pub use building::{
     Building, Corner, Look, Material, Mix, PLAIN, Part, Prop, Triangle, building, group_triangles,
-    shares,
+    shares, walkable_triangles,
 };
 pub use channel_spells::{ChannelSpellError, ChannelSpells};
 pub use creature_look::{CreatureLook, CreatureLookError, WornItem, creature_looks};
 pub use creature_model::{
     Attachment, Bone, BoneTracks, Clip, CreatureModel, CreaturePart, Loop, Movement, Track,
-    creature_model,
+    creature_model, skeleton_file,
 };
 pub use csv_columns::MissingColumn;
 pub use curated::{
@@ -79,6 +80,7 @@ pub use items::{ItemCsvs, ItemRow, ItemTable, ItemTableError};
 pub use liquid::{Liquid, LiquidKind, ground_liquids, group_liquid, liquid_kinds};
 pub use map_art::{BossPin, MapArt, MapArtError, MapArtTable};
 pub use place::Place;
+pub use player_models::{PLAYER_MODELS, PlayerModel};
 pub use prop_model::{PropModel, PropPart, prop_model};
 pub use raid_maps::{FOREVER_RAIDS, MapTile, RaidMapError, RaidMapTable, minimap_tiles, wdt_files};
 pub use raid_rooms::{Cover, MapFloor, RAID_ROOMS, RaidGame, RaidRoom};

@@ -17,8 +17,8 @@ const DOWNLOAD_GAP: Duration = Duration::from_secs(4);
 /// Not relative to the working directory: npm runs the exports from `ui`.
 const STORE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/game-files");
 
-/// World and building files, models, their skins and textures.
-const GAME_FILE_STARTS: [&[u8; 4]; 4] = [b"REVM", b"MD21", b"SKIN", b"BLP2"];
+/// World and building files, models, their bones, skins and textures.
+const GAME_FILE_STARTS: [&[u8; 4]; 5] = [b"REVM", b"MD21", b"SKL1", b"SKIN", b"BLP2"];
 
 #[derive(Debug, Error)]
 pub enum GameFileError {

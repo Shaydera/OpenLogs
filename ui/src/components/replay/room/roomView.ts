@@ -12,12 +12,21 @@ import { type Standing, standing } from './standing';
 const NEAR_YD = 1;
 /** How far the icons float above the floor. */
 const ICON_HEIGHT_YD: Record<ReplayUnit['kind'], number> = { player: 4, boss: 5.1, add: 4.8, pet: 2.4 };
-const FOOT_RING_YD = 1;
+export const FOOT_RING_YD = 1;
 /** The name of a boss taller than this would often be off the screen. */
 const MAX_NAME_HEIGHT_YD = 15;
 /** Above a boss's name point there has to be room for its name and health. */
 const NAME_ROOM_PX = 45;
 const NAME_HEIGHT_STEPS = 16;
+/** The corners of a figure's facing arrow in arrow lengths, tip first: how far in front of its ring and to its left. */
+const ARROW: [ahead: number, left: number][] = [
+  [1.3, 0],
+  [0.3, 0.6],
+  [0.3, -0.6],
+];
+/** An arrow is this long, but not too small to see from afar. */
+const ARROW_YD = 0.4;
+const ARROW_PX = 7;
 const CIRCLE_CORNERS = 48;
 /** A circle follows the floor up and down by this much; further away is a wall or a hole. */
 const CIRCLE_FOLLOWS_YD = 4;
@@ -28,6 +37,14 @@ const RADIANS_PER_STEP = 0.12;
 export interface Body {
   heightYd: number;
   halfWidthYd: number;
+  /** The radius of the ring around its feet. */
+  ringYd: number;
+  /** Once it has fallen: the line through its body, x where it looked and y to its left. */
+  lying: { from: readonly [number, number]; to: readonly [number, number]; halfWidthYd: number } | null;
+  /** Which way it is turned, like a logged facing. */
+  headingAt(t: number): number;
+  /** Whether it falls over once a kill has ended. */
+  fallsAfterKill: boolean;
 }
 type BodyOf = (actor: number) => Body | null;
 
@@ -118,7 +135,7 @@ export function roomCamera(room: RaidRoom, index: StageIndex, floor: FloorMap, b
       return true;
     },
     placeOf: ({ stage, at }, now) => placeIn(room, stand, stage, at, now),
-    view: (now) => roomView(room, floor, stand, bodyOf, current(), w, h, now),
+    view: (now, killIsOver = false) => roomView(room, floor, stand, bodyOf, current(), w, h, now, killIsOver),
   };
 }
 
@@ -132,7 +149,7 @@ function placeIn({ centre }: RaidRoom, stand: Standing, stage: StageUnit, at: { 
   return [at.x - centre[0], at.y - centre[1], heightOf(stand, stage, at, now)];
 }
 
-function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf: BodyOf, orbit: Orbit, w: number, h: number, now: number): StageView {
+function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf: BodyOf, orbit: Orbit, w: number, h: number, now: number, killIsOver: boolean): StageView {
   const project = projector(orbit, w, h);
   const inRoom = (x: number, y: number, z: number): RoomPoint => [x - centre[0], y - centre[1], z];
   const floorAt = (x: number, y: number) => floor.heightAt(x - centre[0], y - centre[1]) ?? stand.level;
@@ -160,15 +177,29 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
       const size = bodyOf(stage.unit.actor);
       const foot = above(0);
       if (foot.depth < NEAR_YD) return null;
-      const icon = above(size ? nameHeight(above, Math.min(size.heightYd, MAX_NAME_HEIGHT_YD)) : ICON_HEIGHT_YD[stage.unit.kind]);
+      const icon = above(size ? nameHeight(size, stage.unit.kind, above) : ICON_HEIGHT_YD[stage.unit.kind]);
       if (icon.depth < NEAR_YD) return null;
-      const top = size && above(size.heightYd);
+      const scale = pxPerYard(foot.depth, h);
+      const onFloor = (angle: number, [ahead, left]: readonly [number, number]) => {
+        const [north, west] = [Math.cos(angle), Math.sin(angle)];
+        return project(inRoom(at.x + ahead * north - left * west, at.y + ahead * west + left * north, z));
+      };
+      const arrowOf = ({ ringYd }: Body): ScreenPoint[] | null => {
+        const length = Math.max(ARROW_YD, ARROW_PX / scale);
+        const corners = ARROW.map(([ahead, left]) => onFloor(at.facing, [ringYd + ahead * length, left * length]));
+        return corners.some(({ depth }) => depth < NEAR_YD) ? null : corners.map(({ x, y }) => [x, y]);
+      };
+      const outlineOf = ({ lying, heightYd, halfWidthYd, headingAt, fallsAfterKill }: Body) => {
+        const fallen = at.dead || (killIsOver && fallsAfterKill) ? lying : null;
+        const [from, to] = fallen ? [fallen.from, fallen.to].map((end) => onFloor(headingAt(now), end)) : [foot, above(heightYd)];
+        return { from: from.depth < NEAR_YD ? foot : from, to: to.depth < NEAR_YD ? icon : to, halfWidth: (fallen?.halfWidthYd ?? halfWidthYd) * scale };
+      };
       return {
         x: icon.x,
         y: icon.y,
         depth: icon.depth,
-        foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.halfWidthYd ?? FOOT_RING_YD) },
-        body: size && top && { head: top.depth < NEAR_YD ? icon : top, halfWidth: size.halfWidthYd * pxPerYard(foot.depth, h) },
+        foot: { x: foot.x, y: foot.y, ring: circleAt(at.x, at.y, z, size?.ringYd ?? FOOT_RING_YD) },
+        body: size && { ...outlineOf(size), ringYd: size.ringYd, pxPerYard: scale, arrow: arrowOf(size) },
       };
     },
     spot(x, y) {
@@ -186,8 +217,10 @@ function roomView({ centre }: RaidRoom, floor: FloorMap, stand: Standing, bodyOf
   };
 }
 
-/** The highest point of a boss up to `yards` whose name is not cut off by the upper edge of the stage. */
-function nameHeight(above: (yards: number) => { y: number; depth: number }, yards: number): number {
+/** Above a player's head; for any other the highest point of its body whose name is not cut off by the upper edge of the stage. */
+function nameHeight({ heightYd }: Body, kind: ReplayUnit['kind'], above: (yards: number) => { y: number; depth: number }): number {
+  if (kind === 'player') return heightYd;
+  const yards = Math.min(heightYd, MAX_NAME_HEIGHT_YD);
   const fits = (height: number) => {
     const { y, depth } = above(height);
     return depth >= NEAR_YD && y >= NAME_ROOM_PX;

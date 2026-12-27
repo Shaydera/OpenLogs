@@ -28,6 +28,10 @@ const HAS_SECOND_COLORS: u32 = 0x0100_0000;
 const ADDED_LIGHT: u32 = 3;
 pub(crate) const GROUP_HEADER_BYTES: usize = 68;
 const BATCH_BYTES: usize = 24;
+/// Flags of a group's triangles.
+const DETAIL: u16 = 0x04;
+const COLLIDES: u16 = 0x08;
+const DRAWN: u16 = 0x20;
 const WIDE_MATERIAL: u8 = 2;
 /// A corner of this colour shows the texture as it is.
 pub const PLAIN: [u8; 4] = [127, 127, 127, 255];
@@ -199,18 +203,52 @@ fn prop(entry: &[u8], files: &[u32]) -> Option<Prop> {
     })
 }
 
-/// The triangles the game draws; those that only stop players belong to no batch.
-pub fn group_triangles(group: &[u8]) -> Result<Vec<Triangle>, RaidMapError> {
-    let (header, data) = required(group, b"MOGP")?
-        .split_at_checked(GROUP_HEADER_BYTES)
-        .ok_or(RaidMapError::Truncated)?;
-    let flags = u32_at(header, 8).ok_or(RaidMapError::Truncated)?;
-    let batches = optional(data, b"MOBA")?;
-    if batches.is_empty() {
+/// The triangles of a group the game lets no unit pass, seen or not. Those it draws for show
+/// alone, such as the bars of a grate, are not among them.
+pub fn walkable_triangles(group: &[u8]) -> Result<Vec<[[f32; 3]; 3]>, RaidMapError> {
+    let (_, data) = group_data(group)?;
+    // One byte each for the flags and the material, or two where there are many materials.
+    let kinds: Vec<(u16, bool)> = match optional(data, b"MPY2")? {
+        [] => optional(data, b"MOPY")?
+            .chunks_exact(2)
+            .map(|kind| (u16::from(kind[0]), kind[1] == u8::MAX))
+            .collect(),
+        wide => wide
+            .chunks_exact(4)
+            .map(|kind| (u16::from(kind[0]), kind[2..] == [u8::MAX; 2]))
+            .collect(),
+    };
+    if kinds.is_empty() {
         return Ok(Vec::new());
     }
-    let corners = Corners::read(flags, data)?;
-    let indices: Vec<usize> = match optional(data, b"MOVX")? {
+    let places: Vec<[f32; 3]> = vectors(required(data, b"MOVT")?);
+    group_indices(data)?
+        .chunks_exact(3)
+        .zip(kinds)
+        .filter(|(_, (flags, has_no_material))| {
+            *has_no_material || flags & COLLIDES != 0 || flags & (DRAWN | DETAIL) == DRAWN
+        })
+        .map(|(corners, _)| {
+            let place = |corner: usize| {
+                places
+                    .get(corners[corner])
+                    .copied()
+                    .ok_or(RaidMapError::Truncated)
+            };
+            Ok([place(0)?, place(1)?, place(2)?])
+        })
+        .collect()
+}
+
+/// A group's header and its chunks.
+fn group_data(group: &[u8]) -> Result<(&[u8], &[u8]), RaidMapError> {
+    required(group, b"MOGP")?
+        .split_at_checked(GROUP_HEADER_BYTES)
+        .ok_or(RaidMapError::Truncated)
+}
+
+fn group_indices(data: &[u8]) -> Result<Vec<usize>, RaidMapError> {
+    Ok(match optional(data, b"MOVX")? {
         [] => required(data, b"MOVI")?
             .chunks_exact(2)
             .map(|index| usize::from(u16::from_le_bytes([index[0], index[1]])))
@@ -219,7 +257,19 @@ pub fn group_triangles(group: &[u8]) -> Result<Vec<Triangle>, RaidMapError> {
             .into_iter()
             .map(|index| index as usize)
             .collect(),
-    };
+    })
+}
+
+/// The triangles the game draws; those that only stop players belong to no batch.
+pub fn group_triangles(group: &[u8]) -> Result<Vec<Triangle>, RaidMapError> {
+    let (header, data) = group_data(group)?;
+    let flags = u32_at(header, 8).ok_or(RaidMapError::Truncated)?;
+    let batches = optional(data, b"MOBA")?;
+    if batches.is_empty() {
+        return Ok(Vec::new());
+    }
+    let corners = Corners::read(flags, data)?;
+    let indices = group_indices(data)?;
 
     let mut triangles = Vec::new();
     for batch in batches.chunks_exact(BATCH_BYTES) {

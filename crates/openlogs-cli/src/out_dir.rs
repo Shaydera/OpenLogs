@@ -71,7 +71,7 @@ fn is_exported(name: &str) -> bool {
     let number = stem.strip_suffix("-mask").unwrap_or(stem);
     !number.is_empty()
         && number.bytes().all(|digit| digit.is_ascii_digit())
-        && ["jpg", "room", "boss", "part"].contains(&extension)
+        && ["jpg", "room", "model", "part"].contains(&extension)
 }
 
 #[cfg(test)]
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn a_new_export_replaces_only_the_files_of_the_old_one() {
         let dir = tempfile::tempdir().unwrap();
-        export(&["1.jpg", "2.jpg", "2-mask.jpg", "3347.room", "137726.boss"])
+        export(&["1.jpg", "2.jpg", "2-mask.jpg", "3347.room", "137726.model"])
             .write(dir.path())
             .unwrap();
         for file in ["9.part", "notes.txt", "photo.jpg"] {

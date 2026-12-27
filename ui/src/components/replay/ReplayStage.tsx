@@ -7,7 +7,7 @@ import { useApp } from '../../store';
 import { effectsAt } from './effects';
 import { drawFlatGround } from './flatGround';
 import { unitLabel } from './hudIndex';
-import { killEnd } from './killEnd';
+import { replayEnd } from './replayEnd';
 import { imagesInView } from './mapArt';
 import { replayNow } from './ReplayControls';
 import type { OpenRoom } from './room/openRoom';
@@ -132,7 +132,7 @@ function mountStage(
   const ctx = canvas.getContext('2d');
   const root = document.documentElement;
   const map = flatCamera(index.stageMap.frame ?? index.bounds);
-  const sinceKill = killEnd(data.durationMs);
+  const sinceEnd = replayEnd(data.durationMs);
   let openRoom: OpenRoom | null = null;
   let roomLoading = false;
   let plates: DrawnPlates | null = null;
@@ -140,6 +140,7 @@ function mountStage(
   let h = 0;
   let dpr = 1;
   let dirty = true;
+  let killIsOver = false;
   let hover: Point | null = null;
   let colors: StageColors | null = null;
   let colorsKey = '';
@@ -172,7 +173,7 @@ function mountStage(
     const followed = follow && selected !== null ? shown().byActor.get(selected) : undefined;
     const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
     if (at) camera().centre(followed, at, now);
-    return camera().view(now);
+    return camera().view(now, killIsOver);
   };
 
   const placedAt = (now: number, view = viewAt(now)) => placeUnits(shown(), now, useApp.getState().replay.filters, view);
@@ -206,6 +207,8 @@ function mountStage(
     if (!ctx || !colors || w <= 0 || h <= 0) return;
     const now = replayNow();
     const { replay } = useApp.getState();
+    const endedForMs = sinceEnd({ now, playing: replay.playing }, performance.now());
+    killIsOver = picks.isKill.current && endedForMs !== null;
     const view = viewAt(now);
     const cam = map.flat;
     const { placed, otherFloor } = placedAt(now, view);
@@ -225,10 +228,9 @@ function mountStage(
     report({ otherFloor: otherFloor.map((stage) => unitLabel(stage.unit)), mapUnavailable, roomLoading: roomLoading || (openRoom?.loading ?? false) });
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const fallenForMs = sinceKill({ now, playing: replay.playing, kill: picks.isKill.current }, performance.now());
     if (openRoom) {
-      openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(shown(), now, replay.filters), fallenForMs });
-      if (fallenForMs !== null && fallenForMs < openRoom.longestFallMs) dirty = true;
+      openRoom.render({ w, h, ratio: dpr, t: now, units: shownUnits(shown(), now, replay.filters), endedForMs, isKill: picks.isKill.current });
+      if (endedForMs !== null && endedForMs < openRoom.longestFallMs) dirty = true;
     } else drawFlatGround(ctx, { cam, w, h, colors, layers: replay.layers, mapImages });
     plates = drawStage(ctx, {
       view,
@@ -298,7 +300,7 @@ function mountStage(
     const enter = async () => {
       const module = await import('./room/openRoom');
       leaving.signal.throwIfAborted();
-      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], models: iconTables().raidRooms?.models ?? {}, index, onChange: invalidate, onLost: fail, signal: leaving.signal });
+      const opened = await module.openRoom({ room, masks: iconTables().raidRooms?.masks ?? [], models: iconTables().raidRooms?.models ?? {}, players: iconTables().raidRooms?.players ?? {}, index, onChange: invalidate, onLost: fail, signal: leaving.signal });
       if (leaving.signal.aborted) {
         opened.dispose();
         return;

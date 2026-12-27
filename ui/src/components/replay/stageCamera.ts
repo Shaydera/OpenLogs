@@ -23,7 +23,8 @@ export interface StageCamera {
   zoom(factor: number, at: Point): boolean;
   /** Turns the view by steps to the right and up; `false` when it cannot turn. */
   turn(right: number, up: number): boolean;
-  view(now: number): StageView;
+  /** `killIsOver`: whether a kill has ended at `now`, so that bosses may have fallen since. */
+  view(now: number, killIsOver?: boolean): StageView;
 }
 
 const EMPTY_CAMERA: Camera = { cx: 0, cy: 0, scale: 4 };

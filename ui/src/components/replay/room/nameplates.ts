@@ -2,7 +2,7 @@ import type { ReplayUnit } from '../../../api/types';
 import { formatAmount, formatPercent } from '../../../i18n/format';
 import { healthAt, powerOn } from '../playback';
 import { type StageColors, stageFont } from '../stageColors';
-import { type DrawPlates, type PlacedUnit, type StageFrame, UNIT_PX, unitColor } from '../stageDraw';
+import { type DrawPlates, type PlacedUnit, type StageFrame, UNIT_PX, drawImageCover, unitColor } from '../stageDraw';
 
 type PlateKind = Exclude<ReplayUnit['kind'], 'pet'>;
 
@@ -10,10 +10,11 @@ interface Plate {
   unit: PlacedUnit;
   actor: number;
   kind: PlateKind;
-  /** The middle of the plate. */
+  /** The middle of the health bar. */
   x: number;
+  left: number;
+  right: number;
   bottom: number;
-  width: number;
   /** With the name. */
   height: number;
   /** The highest lies on top. */
@@ -25,6 +26,9 @@ const MANA_PX = 2;
 const MANA_GAP_PX = 2;
 const NAME_PX = 15;
 const NAME_GAP_PX = 4;
+/** As tall as a player's name and health bar. */
+const SPEC_PX = NAME_PX + BAR.player.height;
+const SPEC_GAP_PX = 3;
 const PLAYER_NAME_MAX_PX = 110;
 const BOSS_NAME_MAX_PX = 106;
 const CROSS_PX = 4;
@@ -42,7 +46,7 @@ export function nameplates(): DrawPlates {
     for (const plate of plates) drawPlate(ctx, frame, plate, shortened);
     return {
       hit({ x, y }) {
-        const under = plates.findLast((plate) => Math.abs(x - plate.x) <= plate.width / 2 && y <= plate.bottom + 1 && y >= plate.bottom - plate.height);
+        const under = plates.findLast((plate) => x >= plate.left && x <= plate.right && y <= plate.bottom + 1 && y >= plate.bottom - plate.height);
         return under?.actor ?? null;
       },
     };
@@ -51,17 +55,22 @@ export function nameplates(): DrawPlates {
 
 const manaOf = ({ stage, dead }: PlacedUnit, t: number) => (dead || !stage.mana ? null : powerOn(stage.mana, t));
 
+/** The icons of players show their spec, their figures do not. */
+const showsSpec = ({ stage: { unit }, body }: PlacedUnit) => unit.kind === 'player' && unit.specIcon !== null && body !== null;
+
 function plateOf({ t, view, selected, highlight }: StageFrame, unit: PlacedUnit): Plate | null {
   const { actor, kind } = unit.stage.unit;
   if (kind === 'pet' || unit.sx < 0 || unit.sx > view.w || unit.sy < 0 || unit.sy > view.h) return null;
   const { width, height } = BAR[kind];
+  const x = Math.round(unit.sx);
   return {
     unit,
     actor,
     kind,
-    x: Math.round(unit.sx),
+    x,
+    left: x - width / 2 - (showsSpec(unit) ? SPEC_GAP_PX + SPEC_PX : 0),
+    right: x + width / 2,
     bottom: Math.round(unit.sy) - (unit.body ? 0 : UNIT_PX[kind] / 2) - ICON_GAP_PX,
-    width,
     height: height + (manaOf(unit, t) ? MANA_GAP_PX + MANA_PX : 0) + (kind === 'add' ? 0 : NAME_PX),
     rank: actor === selected ? 3 : highlight?.has(actor) ? 2 : kind === 'boss' ? 1 : kind === 'player' ? 0 : -1,
   };
@@ -88,6 +97,8 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: StageFrame, { unit, act
     drawBar(ctx, colors, left, top, bar.width, bar.height, share, fill);
     if (mana) drawBar(ctx, colors, left, top + bar.height + MANA_GAP_PX, bar.width, MANA_PX, mana.current / mana.max, colors.mana);
   }
+  const withSpec = showsSpec(unit);
+  if (withSpec) drawSpec(ctx, frame, unit, left - SPEC_GAP_PX - SPEC_PX, top - NAME_PX);
   if (kind !== 'add') {
     const baseline = top - NAME_GAP_PX;
     ctx.textBaseline = 'alphabetic';
@@ -102,11 +113,28 @@ function drawPlate(ctx: CanvasRenderingContext2D, frame: StageFrame, { unit, act
         outlined(ctx, colors, formatAmount(health.current), x, top + bar.height - 3, 'center');
       }
     } else {
-      outlined(ctx, colors, name, x, baseline, 'center');
-      if (stage.healer) drawCross(ctx, colors, x - ctx.measureText(name).width / 2 - CROSS_GAP_PX, baseline - CROSS_PX);
+      outlined(ctx, colors, name, withSpec ? left : x, baseline, withSpec ? 'left' : 'center');
+      const nameWidth = ctx.measureText(name).width;
+      if (stage.healer) drawCross(ctx, colors, withSpec ? left + nameWidth + CROSS_GAP_PX : x - nameWidth / 2 - CROSS_GAP_PX, baseline - CROSS_PX);
     }
   }
   ctx.restore();
+}
+
+function drawSpec(ctx: CanvasRenderingContext2D, { colors, image }: StageFrame, { stage, dead }: PlacedUnit, x: number, y: number) {
+  const half = SPEC_PX / 2;
+  const loaded = stage.icon && image(stage.icon);
+  ctx.fillStyle = colors.plot;
+  ctx.fillRect(x - 1, y - 1, SPEC_PX + 2, SPEC_PX + 2);
+  if (loaded) {
+    ctx.save();
+    if (dead) ctx.filter = 'grayscale(1)';
+    drawImageCover(ctx, loaded, x + half, y + half, half);
+    ctx.restore();
+  } else {
+    ctx.fillStyle = dead ? colors.dead : unitColor(stage, colors);
+    ctx.fillRect(x, y, SPEC_PX, SPEC_PX);
+  }
 }
 
 function drawBar(ctx: CanvasRenderingContext2D, colors: StageColors, x: number, y: number, w: number, h: number, share: number, fill: string) {
