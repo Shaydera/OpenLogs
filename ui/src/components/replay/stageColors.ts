@@ -17,6 +17,8 @@ export interface StageColors {
   addHealth: string;
   barTrack: string;
   mana: string;
+  castFill: string;
+  castFillText: string;
   healer: string;
   fontText: string;
   fontLabel: string;
@@ -53,6 +55,8 @@ export function readStageColors(root: HTMLElement): StageColors {
     addHealth: token('hp-add'),
     barTrack: token('bar-track'),
     mana: token('power-mana'),
+    castFill: token('cast-fill'),
+    castFillText: token('cast-fill-text'),
     healer: token('role-healer'),
     fontText: token('font-text'),
     fontLabel: token('font-label'),

@@ -82,15 +82,19 @@ describe('roomCamera', () => {
     expect(spotOf(6).body!.to.y).toBe(spotOf(6).y);
   });
 
-  it('the name of a tall boss slides down its body when the viewer comes close', () => {
+  it.each([
+    { casts: false, plateAbovePx: 41 },
+    { casts: true, plateAbovePx: 59 },
+  ])('the name of a tall boss slides down its body when the viewer comes close, casts: $casts', ({ casts, plateAbovePx }) => {
     const stage = bossStage;
     const near = camera(flat, body({ heightYd: 40, halfWidthYd: 3, ringYd: 3 }));
     near.centre(stage, { x: 100, y: 200 }, 0);
-    let previous = near.view(0).unit(stage, alive(100, 200))!.y;
+    const spotNow = () => near.view(0, { killIsOver: false, casts }).unit(stage, alive(100, 200));
+    let previous = spotNow()!.y;
     while (near.zoom(1.1, { x: W / 2, y: H / 2 })) {
-      const spot = near.view(0).unit(stage, alive(100, 200));
+      const spot = spotNow();
 
-      expect(spot?.y).toBeGreaterThan(40);
+      expect(spot?.y).toBeGreaterThan(plateAbovePx);
       expect(spot?.y).toBeLessThan(spot!.foot!.y);
       expect(Math.abs(spot!.y - previous)).toBeLessThan(80);
       previous = spot!.y;
@@ -115,15 +119,16 @@ describe('roomCamera', () => {
     expect(to).toMatchObject(pointOf(view.spot(100, 201)!));
   });
 
-  it('a boss that falls after a kill covers the floor from then on', () => {
+  it('a boss that falls after a kill has fallen and covers the floor from then on', () => {
     const lying = { from: [-3, 0], to: [1, 0], halfWidthYd: 0.5 } as const;
     const lies = (fallsAfterKill: boolean, killIsOver: boolean) => {
-      const view = camera(flat, body({ lying, fallsAfterKill })).view(0, killIsOver);
-      const { from } = view.unit(bossStage, alive(100, 200))!.body!;
-      return Math.hypot(from.x - view.spot(97, 200)!.x, from.y - view.spot(97, 200)!.y) < 1e-6;
+      const view = camera(flat, body({ lying, fallsAfterKill })).view(0, { killIsOver, casts: false });
+      const { from, fallen } = view.unit(bossStage, alive(100, 200))!.body!;
+      return { fallen, onFloor: Math.hypot(from.x - view.spot(97, 200)!.x, from.y - view.spot(97, 200)!.y) < 1e-6 };
     };
+    const stands = { fallen: false, onFloor: false };
 
-    expect([lies(true, true), lies(true, false), lies(false, true)]).toEqual([true, false, false]);
+    expect([lies(true, true), lies(true, false), lies(false, true)]).toEqual([{ fallen: true, onFloor: true }, stands, stands]);
   });
 
   it('an arrow in front of the ring of a figure points where the log says it looks', () => {

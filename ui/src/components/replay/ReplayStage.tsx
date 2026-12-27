@@ -169,11 +169,11 @@ function mountStage(
 
   /** The view at `now`, centred on the selected unit while following it, and held while that unit is on another floor. */
   const viewAt = (now: number): StageView => {
-    const { selected, follow } = useApp.getState().replay;
+    const { selected, follow, layers } = useApp.getState().replay;
     const followed = follow && selected !== null ? shown().byActor.get(selected) : undefined;
     const at = followed && !onOtherFloor(shown(), followed, now) && placeUnit(followed, now);
     if (at) camera().centre(followed, at, now);
-    return camera().view(now, killIsOver);
+    return camera().view(now, { killIsOver, casts: layers.casts });
   };
 
   const placedAt = (now: number, view = viewAt(now)) => placeUnits(shown(), now, useApp.getState().replay.filters, view);

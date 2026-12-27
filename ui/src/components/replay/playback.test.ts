@@ -81,9 +81,9 @@ describe('casts, auras and health', () => {
       expect([999, 1000, 1399, 1550, 1700, 2499, 2500].map(at(casts))).toEqual([null, 'instant', 'instant', 'running', 'instant', 'instant', null]);
     });
 
-    it('an interrupted cast stays for a second, also over an instant one', () => {
-      const casts: ReplayCast[] = [{ ...cast(1000, 2000), outcome: 'interrupted' }, cast(2300, 2300)];
-      expect([3000, 2999, 2500, 1500].map(at(casts))).toEqual(['instant', 'interrupted', 'interrupted', 'running']);
+    it('an interrupted cast stays for a second, over an instant one but not over the next', () => {
+      const casts: ReplayCast[] = [{ ...cast(1000, 2000), outcome: 'interrupted' }, cast(2300, 2300), cast(2700, 2800)];
+      expect([3000, 2999, 2750, 2500, 1500].map(at(casts))).toEqual(['instant', 'interrupted', 'running', 'interrupted', 'running']);
     });
 
     it('Auto Shot never shows', () => {

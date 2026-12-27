@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { EffectAnchor, ReplayData, ReplayTrack } from '../../api/types';
+import type { EffectAnchor, ReplayCast, ReplayData, ReplayTrack } from '../../api/types';
+import { formatSeconds } from '../../i18n/format';
 import { type ReplayLayers, initialState } from '../../store';
 import { replayFixture } from '../../test/replayFixture';
 import type { EffectState } from './effects';
@@ -42,7 +43,7 @@ function drawn(draw: (ctx: CanvasRenderingContext2D) => void): { name: string; a
     (name: PropertyKey) =>
     (...args: unknown[]) => {
       calls.push({ name: String(name), args });
-      return name === 'measureText' ? { width: 0 } : undefined;
+      return name === 'measureText' ? { width: 6 * String(args[0]).length } : undefined;
     };
   const ctx = new Proxy({} as Record<PropertyKey, unknown>, { get: (target, name) => (name in target ? target[name] : record(name)) });
   draw(ctx as unknown as CanvasRenderingContext2D);
@@ -201,7 +202,7 @@ describe('nameplates', () => {
       return [x - sx, y - sy];
     });
     const { sx, sy } = placed.find((unit) => unit.stage.unit.actor === stands)!;
-    return { namesAbove, onTop: plates!.hit({ x: sx, y: sy - 30 }) };
+    return { namesAbove, onTop: plates!.hit({ x: sx, y: sy - 45 }) };
   };
 
   it('stay above their unit while others walk past', () => {
@@ -220,7 +221,7 @@ describe('a boss with a model', () => {
   const placedAt = (playerAt: { sx: number; sy: number }) =>
     placeUnits(index, 500, filters, VIEW).placed.map((unit) =>
       unit.stage.unit.actor === boss
-        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { from: { x: 300, y: 300 }, to: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10, arrow: null } }
+        ? { ...unit, sx: 300, sy: 150, foot: { x: 300, y: 300, ring: null }, body: { from: { x: 300, y: 300 }, to: { x: 300, y: 50 }, halfWidth: 30, ringYd: 3, pxPerYard: 10, arrow: null, fallen: false } }
         : { ...unit, ...playerAt },
     );
   const picked = (at: { x: number; y: number }, playerAt = { sx: 0, sy: 0 }) => hitUnit(placedAt(playerAt), at.x, at.y)?.stage.unit.actor;
@@ -251,7 +252,7 @@ describe('players with a figure', () => {
     sx: x,
     sy: 300 - height,
     foot: { x, y: 300, ring: null },
-    body: { from: { x, y: 300 }, to: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20, arrow: [[x, 330], [x - 5, 320], [x + 5, 320]] as ScreenPoint[] },
+    body: { from: { x, y: 300 }, to: { x, y: 300 - height }, halfWidth, ringYd: 1, pxPerYard: 20, arrow: [[x, 330], [x - 5, 320], [x + 5, 320]] as ScreenPoint[], fallen: false },
   });
   const spots = { [left]: { ...standing(290, 40, 8), depth: 9 }, [right]: { ...standing(310, 40, 8), depth: 9 }, [boss]: { ...standing(300, 200, 60), depth: 1 } };
   const placed = placeUnits(index, 500, filters, VIEW).placed.map((unit) => ({ ...unit, ...spots[unit.stage.unit.actor] }));
@@ -291,29 +292,78 @@ describe('players with a figure', () => {
 
   describe('with nameplates', () => {
     const spec = { naturalWidth: 64, naturalHeight: 64 } as HTMLImageElement;
-    const plated = (units: PlacedUnit[], image: HTMLImageElement | null = spec) => {
+    const { layers } = initialState().replay;
+    const plated = (units: PlacedUnit[], { image = spec as HTMLImageElement | null, casts = [] as ReplayCast[], shown = layers } = {}) => {
+      const casting = indexStage({ ...replayFixture, tracks: index.units.map(({ track }) => track), casts, spells: { '4200': { name: 'Shattering Bolt' } } }, null);
+      const cast = units.map((unit) => ({ ...unit, stage: casting.byActor.get(unit.stage.unit.actor)! }));
       let plates: DrawnPlates | null = null;
-      const calls = drawn((ctx) => (plates = drawStage(ctx, { ...frameOf(index), placed: units, image: () => image, drawPlates: nameplates() })));
+      const calls = drawn((ctx) => (plates = drawStage(ctx, { ...frameOf(casting), placed: cast, layers: shown, image: () => image, drawPlates: nameplates() })));
       const images = calls.flatMap(({ name, args }) => (name === 'drawImage' ? [args.slice(5) as number[]] : []));
       const nameX = calls.find(({ name, args }) => name === 'fillText' && args[0] === 'Talwyn')!.args[1];
-      return { images, nameX, hit: plates!.hit };
+      const texts = calls.flatMap(({ name, args }) => (name === 'fillText' ? [args[0]] : []));
+      return { images, nameX, texts, hit: plates!.hit };
     };
     const figure = placed.filter(({ stage }) => stage.unit.actor === left);
 
     it('have their spec left of the health bar, whose place does not depend on the image', () => {
       const { images, nameX } = plated(figure);
 
-      expect(images).toEqual([[290 - 38 - 3 - 22, 229, 22, 22]]);
-      expect(plated(figure, null).nameX).toBe(nameX);
+      expect(images).toEqual([[290 - 38 - 3 - 22, 214, 22, 22]]);
+      expect(plated(figure, { image: null }).nameX).toBe(nameX);
     });
 
     it('are picked by their spec', () => {
-      expect(plated(figure).hit({ x: 235, y: 240 })).toBe(left);
-      expect(plated(figure).hit({ x: 225, y: 240 })).toBeNull();
+      expect(plated(figure).hit({ x: 235, y: 225 })).toBe(left);
+      expect(plated(figure).hit({ x: 225, y: 225 })).toBeNull();
     });
 
     it('shown as an icon do not have it twice', () => {
       expect(plated(figure.map((unit) => ({ ...unit, body: null, foot: null }))).images).toHaveLength(1);
+    });
+
+    describe('while they cast', () => {
+      const bolt: ReplayCast = { caster: left, spellId: 4200, target: null, startMs: 0, endMs: 1_000, outcome: 'completed' };
+      const specAt = [227, 214, 22, 22];
+
+      it('show it in a slot that is there without a cast too', () => {
+        expect(plated(figure).images).toEqual([specAt]);
+        const { images } = plated(figure, { casts: [bolt] });
+        expect(images).toHaveLength(2);
+        expect(images).toEqual(expect.arrayContaining([specAt, [227, 239, 12, 12]]));
+      });
+
+      it('are picked by the cast bar, but not by an empty slot', () => {
+        expect(plated(figure, { casts: [bolt] }).hit({ x: 240, y: 245 })).toBe(left);
+        expect(plated(figure).hit({ x: 240, y: 245 })).toBeNull();
+      });
+
+      it('have no slot with casts turned off', () => {
+        expect(plated(figure, { casts: [bolt], shown: { ...layers, casts: false } }).images).toEqual([[227, 229, 22, 22]]);
+      });
+
+      it('show nothing once they are dead', () => {
+        expect(plated(figure.map((unit) => ({ ...unit, dead: true })), { casts: [bolt] }).images).toEqual([specAt]);
+      });
+
+      it('show nothing once they have fallen after a kill', () => {
+        const fallen = placed.map((unit) => ({ ...unit, body: { ...unit.body, fallen: unit.stage.unit.actor === boss } }));
+        const { texts } = plated(fallen, { casts: [bolt, { ...bolt, caster: boss }] });
+        expect([texts.includes('Shattering B…'), texts.includes('Shattering Bolt')]).toEqual([true, false]);
+      });
+
+      it("cut a spell's name to the width of each plate", () => {
+        const { texts } = plated(placed, { casts: [bolt, { ...bolt, caster: boss }] });
+        expect(texts).toEqual(expect.arrayContaining(['Shattering Bolt', 'Shattering B…']));
+      });
+
+      it('show the number of a spell without a known name', () => {
+        expect(plated(figure, { casts: [{ ...bolt, spellId: 4300 }] }).texts).toContain('Spell 4300');
+      });
+
+      it('show the time left of a boss only', () => {
+        const timed = (caster: number) => plated(placed, { casts: [{ ...bolt, caster }] }).texts.includes(formatSeconds(500));
+        expect([timed(left), timed(boss)]).toEqual([false, true]);
+      });
     });
   });
 });

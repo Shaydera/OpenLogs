@@ -10,8 +10,8 @@ export interface StageSpot {
   depth: number;
   /** Where a unit whose icon floats above it stands; `null` on the flat map. */
   foot: { x: number; y: number; ring: StageCircle | null } | null;
-  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line through its body, with a ring of `ringYd` around its feet and an `arrow` in front of that to where it looks. */
-  body: { from: { x: number; y: number }; to: { x: number; y: number }; halfWidth: number; ringYd: number; pxPerYard: number; arrow: ScreenPoint[] | null } | null;
+  /** What a unit shown as a model covers: `halfWidth` px on both sides of the line through its body, with a ring of `ringYd` around its feet and an `arrow` in front of that to where it looks. `fallen` once it is dead or fell after a kill. */
+  body: { from: { x: number; y: number }; to: { x: number; y: number }; halfWidth: number; ringYd: number; pxPerYard: number; arrow: ScreenPoint[] | null; fallen: boolean } | null;
 }
 
 export type ScreenBox = { left: number; right: number; top: number; bottom: number };

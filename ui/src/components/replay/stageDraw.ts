@@ -1,4 +1,4 @@
-import type { EffectInstance, MapArtTable, RaidMapTable, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayPowerTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
+import type { EffectInstance, MapArtTable, RaidMapTable, ReplayCast, ReplayData, ReplayDeath, ReplayHealthTrack, ReplayPowerTrack, ReplayRaidMarker, ReplayTrack, ReplayUnit, ReplayWorldMarker } from '../../api/types';
 import { formatFixed, formatPercent, formatSpan, formatYards } from '../../i18n/format';
 import { t } from '../../i18n/i18n';
 import { type IconRef, bossIcon, classIcon, specIcon } from '../../icons';
@@ -37,6 +37,7 @@ export interface StageUnit {
   raidMarkers: ReplayRaidMarker[];
   health: ReplayHealthTrack | undefined;
   mana: ReplayPowerTrack | undefined;
+  casts: ReplayCast[];
   healer: boolean;
   goneAfterMs: number;
   /** Lower-case class token of a player or a pet's owner. */
@@ -52,6 +53,7 @@ export interface StageIndex {
   worldMarkers: ReplayWorldMarker[];
   bounds: Bounds | null;
   stageMap: StageMap;
+  spells: ReplayData['spells'];
 }
 
 export interface PlacedUnit {
@@ -110,6 +112,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
   const healers = new Set(data.roster.filter(({ role }) => role === 'healer').map(({ actorId }) => actorId));
   const deaths = groupBy(data.deaths, (death) => death.actor);
   const raidMarkers = groupBy(data.raidMarkers, (marker) => marker.actor);
+  const casts = groupBy(data.casts, (cast) => cast.caster);
   const classTokens = new Map(data.roster.map((player) => [player.actorId, player.classToken?.toLowerCase() ?? null]));
   const units: StageUnit[] = [];
   for (const unit of data.units) {
@@ -122,6 +125,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
       raidMarkers: raidMarkers.get(unit.actor) ?? [],
       health: health.get(unit.actor),
       mana: mana.get(unit.actor),
+      casts: casts.get(unit.actor) ?? [],
       healer: healers.has(unit.actor),
       goneAfterMs: goneAfterMs(unit.kind, track, health.get(unit.actor)),
       classKey: classTokens.get(unit.kind === 'pet' ? (unit.owner ?? -1) : unit.actor) ?? null,
@@ -136,6 +140,7 @@ export function indexStage(data: ReplayData, mapArt: MapArtTable | null, raidMap
     worldMarkers: data.worldMarkers,
     bounds: stageBounds(data),
     stageMap: stageMap(data, mapArt, raidMaps),
+    spells: data.spells,
   };
 }
 

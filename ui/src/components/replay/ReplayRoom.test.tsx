@@ -147,7 +147,7 @@ describe('the 3D replay', () => {
       act(() => useApp.getState().setReplayTime(time));
       await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
       const { endedForMs, isKill } = room.render.mock.lastCall![0];
-      return [endedForMs, isKill, view.mock.lastCall![1]];
+      return [endedForMs, isKill, view.mock.lastCall![1]?.killIsOver];
     };
     act(() => pull('kill'));
     render(<ReplayTab />);
