@@ -73,14 +73,17 @@ describe('the 3D replay', () => {
     const room = aRoom();
     openRoom.mockResolvedValue(room);
     render(<ReplayTab />);
+    expect(button('Casts')).toBeDisabled();
     await userEvent.click(button('3D'));
     await vi.waitFor(() => expect(room.render).toHaveBeenCalled());
     expect(button('Map')).toBeDisabled();
     expect(button('Grid')).toBeDisabled();
+    expect(button('Casts')).toBeEnabled();
 
     await userEvent.click(button('2D'));
     expect(room.dispose).toHaveBeenCalledTimes(1);
     expect(button('Map')).toBeEnabled();
+    expect(button('Casts')).toBeDisabled();
   });
 
   it('keeps the map, with a note, when the room cannot be opened, and tries again on request', async () => {

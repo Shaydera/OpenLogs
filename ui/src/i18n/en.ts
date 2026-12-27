@@ -584,6 +584,7 @@ export const en = {
   'replay.worldMarkers': 'World markers',
   'replay.facing': 'Facing',
   'replay.names': 'Names',
+  'replay.casts': 'Casts',
   'replay.follow': 'Follow selection',
   'replay.otherFloor': { one: '{count} on another floor', other: '{count} on another floor' },
   'replay.otherFloorNamed': { one: '{count} on another floor: {names}', other: '{count} on another floor: {names}' },
