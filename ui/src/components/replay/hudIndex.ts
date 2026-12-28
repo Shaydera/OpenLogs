@@ -16,8 +16,6 @@ export interface HudIndex {
   targets: Map<number, ReplayTargetTrack>;
   /** By caster. */
   casts: Map<number, ReplayCast[]>;
-  /** By caster, only casts with a cast time: an instant cast at the same moment must not hide a running one. */
-  castBars: Map<number, ReplayCast[]>;
   /** By target. */
   auras: Map<number, ReplayAura[]>;
   deaths: Map<number, ReplayDeath[]>;
@@ -55,10 +53,6 @@ export function indexHud(data: ReplayData): HudIndex {
     power: new Map(data.power.map((track) => [track.actor, track])),
     targets: new Map(data.targets.map((track) => [track.actor, track])),
     casts: groupBy(data.casts, (cast) => cast.caster),
-    castBars: groupBy(
-      data.casts.filter((cast) => cast.endMs > cast.startMs),
-      (cast) => cast.caster,
-    ),
     auras: groupBy(data.auras, (aura) => aura.target),
     deaths: groupBy(data.deaths, (death) => death.actor),
     raidMarkers: groupBy(data.raidMarkers, (marker) => marker.actor),

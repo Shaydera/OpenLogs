@@ -37,10 +37,13 @@ const LAYERS: { layer: keyof ReplayLayers; key: MessageKey }[] = [
   { layer: 'worldMarkers', key: 'replay.worldMarkers' },
   { layer: 'facing', key: 'replay.facing' },
   { layer: 'names', key: 'replay.names' },
+  { layer: 'casts', key: 'replay.casts' },
 ];
 
 /** The room in 3D takes the place of these. */
 const FLAT_LAYERS: ReadonlySet<keyof ReplayLayers> = new Set(['map', 'grid']);
+/** Only the nameplates of the 3D view show these. */
+const ROOM_LAYERS: ReadonlySet<keyof ReplayLayers> = new Set(['casts']);
 
 /** The replay's time now: the running clock while it plays (the store's time lags it by up to a tick). */
 export function replayNow(): number {
@@ -126,7 +129,7 @@ export function ReplayControls({
                   type="button"
                   className={chip(replay.layers[layer])}
                   aria-pressed={replay.layers[layer]}
-                  disabled={room !== null && FLAT_LAYERS.has(layer)}
+                  disabled={(room ? FLAT_LAYERS : ROOM_LAYERS).has(layer)}
                   onClick={() => setReplayLayer(layer, !replay.layers[layer])}
                 >
                   {t(key)}
